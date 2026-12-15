@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112">
+  <polygon
+    points="30,30 74,30 94,64 74,98 30,98 10,64"
+    fill="#FACC15"
+    stroke="#FACC15"
+    stroke-width="6"
+    stroke-linejoin="round"
+  />
+  <rect x="29" y="65" width="11" height="19" rx="3.5" fill="#0B0C0E"/>
+  <rect x="46" y="54" width="11" height="30" rx="3.5" fill="#0B0C0E"/>
+  <rect x="63" y="42" width="11" height="42" rx="3.5" fill="#0B0C0E"/>
+  <polygon points="84,18 93,18 97.5,25.5 93,33 84,33 79.5,25.5" fill="#FACC15"/>
+  <polygon points="102,11 108.5,11 111.75,16.5 108.5,22 102,22 98.75,16.5" fill="#FACC15"/>
+  <polygon points="115,6 119.5,6 121.75,9.8 119.5,13.6 115,13.6 112.75,9.8" fill="#FACC15"/>
+</svg>

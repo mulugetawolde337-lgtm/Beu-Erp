@@ -1,0 +1,255 @@
+import { useMemo, useState } from 'react';
+import { Hash, Search, History, X } from 'lucide-react';
+import { Language, Product, SerialStatus, SerialUnit, StockMovement } from '../types/erp';
+import { t, translateEnumLabel } from '../i18n/translations';
+import { formatEtb, getPowerUnitLabel } from '../utils/inventoryLogic';
+
+interface SerialUnitsViewProps {
+  language: Language;
+  products?: Product[];
+  serialUnits: SerialUnit[];
+  movements: StockMovement[];
+  canViewPurchaseCosts: boolean;
+}
+
+export function SerialUnitsView({
+  language,
+  products = [],
+  serialUnits,
+  movements,
+  canViewPurchaseCosts,
+}: SerialUnitsViewProps) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedUnit, setSelectedUnit] = useState<SerialUnit | null>(null);
+
+  const productLookup = useMemo(
+    () => new Map(products.map((p) => [p.id, p])),
+    [products],
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return serialUnits.filter((u) => {
+      if (statusFilter !== 'all' && u.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        u.serialNumber.toLowerCase().includes(q) ||
+        u.productName.toLowerCase().includes(q) ||
+        u.modelNumber.toLowerCase().includes(q) ||
+        u.warehouseLocation.toLowerCase().includes(q) ||
+        (u.soldToCustomerName ?? '').toLowerCase().includes(q) ||
+        (u.soldByName ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [serialUnits, search, statusFilter]);
+
+  const unitMovements = useMemo(() => {
+    if (!selectedUnit) return [];
+    return movements.filter(
+      (m) =>
+        m.productId === selectedUnit.productId &&
+        (m.serialNumber.includes(selectedUnit.serialNumber) || !m.serialNumber),
+    );
+  }, [selectedUnit, movements]);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold text-[#0B0C0E]">
+          {t(language, 'serialsTitle')}
+        </h1>
+        <p className="text-sm text-neutral-600 mt-1">{t(language, 'serialsSubtitle')}</p>
+      </div>
+
+      <div className="bg-white border border-neutral-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div className="sm:col-span-8 relative">
+          <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t(language, 'serialSearchPlaceholder')}
+            aria-label={t(language, 'serialSearchPlaceholder')}
+            className="w-full pl-9 pr-3 py-2 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+          />
+        </div>
+        <div className="sm:col-span-4">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label={t(language, 'colUnitStatus')}
+            className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+          >
+            <option value="all">{t(language, 'allStatuses')}</option>
+            {Object.values(SerialStatus).map((st) => (
+              <option key={st} value={st}>
+                {translateEnumLabel(language, st)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+        {filtered.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <Hash className="w-8 h-8 text-neutral-400 mx-auto" />
+            <p className="text-sm font-semibold text-[#0B0C0E]">{t(language, 'noSerialUnits')}</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-neutral-200 bg-[#F9FAFB] text-[11px] font-semibold text-neutral-500">
+                  <th className="py-3 px-4">{t(language, 'colSerialNumber')}</th>
+                  <th className="py-3 px-4">{t(language, 'colProduct')}</th>
+                  <th className="py-3 px-4">{t(language, 'colWarehouse')}</th>
+                  <th className="py-3 px-4">{t(language, 'colUnitStatus')}</th>
+                  {canViewPurchaseCosts && (
+                    <th className="py-3 px-4 text-right">{t(language, 'colCost')}</th>
+                  )}
+                  <th className="py-3 px-4">{t(language, 'colUpdated')}</th>
+                  <th className="py-3 px-4 text-right">{t(language, 'colActions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100 text-xs">
+                {filtered.map((u) => {
+                  const linkedProduct = productLookup.get(u.productId);
+                  const powerUnit = linkedProduct
+                    ? getPowerUnitLabel(linkedProduct)
+                    : u.productName.toLowerCase().includes('pump')
+                      ? 'kW'
+                      : 'kVA';
+                  return (
+                    <tr key={u.id} className="hover:bg-neutral-50">
+                      <td className="py-3 px-4 font-mono font-bold text-[#0B0C0E] whitespace-nowrap">
+                        {u.serialNumber}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-[#0B0C0E]">{u.productName}</div>
+                        <div className="font-mono text-[11px] text-neutral-500">
+                          {u.modelNumber} · {u.powerKva} {powerUnit}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-neutral-600">{u.warehouseLocation}</td>
+                      <td className="py-3 px-4 whitespace-nowrap font-semibold text-[#0B0C0E]">
+                        <div>{translateEnumLabel(language, u.status)}</div>
+                        {u.status === SerialStatus.SOLD && (u.soldToCustomerName || u.soldByName) && (
+                          <div className="text-[11px] font-normal text-neutral-500 mt-0.5">
+                            {u.soldToCustomerName}
+                            {u.soldByName ? ` · ${t(language, 'soldByLabel')} ${u.soldByName}` : ''}
+                          </div>
+                        )}
+                      </td>
+                    {canViewPurchaseCosts && (
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-neutral-700 whitespace-nowrap">
+                        {formatEtb(u.purchaseCostEtb)}
+                      </td>
+                    )}
+                    <td className="py-3 px-4 text-neutral-500 whitespace-nowrap tabular-nums">
+                      {new Date(u.updatedAt).toLocaleDateString()}
+                    </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedUnit(u)}
+                        aria-label={`Inspect history for ${u.serialNumber}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-neutral-300 text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-100 cursor-pointer"
+                      >
+                        <History className="w-3.5 h-3.5" />
+                        <span>{t(language, 'unitHistory')}</span>
+                      </button>
+                    </td>
+                  </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Serial Unit History Drawer Modal */}
+      {selectedUnit && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="serial-history-title"
+        >
+          <div className="bg-white border border-neutral-200 rounded-xl w-full max-w-xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 bg-[#0B0C0E] text-white flex items-center justify-between">
+              <div>
+                <h2 id="serial-history-title" className="font-mono text-base font-bold">
+                  {selectedUnit.serialNumber}
+                </h2>
+                <p className="text-xs text-neutral-300">
+                  {selectedUnit.productName} · {selectedUnit.warehouseLocation}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedUnit(null)}
+                aria-label={t(language, 'close')}
+                className="p-1.5 rounded-md text-neutral-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto space-y-4">
+              {selectedUnit.status === SerialStatus.SOLD &&
+                (selectedUnit.soldToCustomerName || selectedUnit.soldByName || selectedUnit.saleInvoiceId) && (
+                  <div className="p-3.5 rounded-lg bg-[#FEF9C3]/40 border border-[#FACC15] text-xs space-y-1">
+                    {selectedUnit.saleInvoiceId && (
+                      <div className="font-mono font-bold text-[#0B0C0E]">
+                        {selectedUnit.saleInvoiceId}
+                      </div>
+                    )}
+                    {selectedUnit.soldToCustomerName && (
+                      <div className="text-neutral-700">
+                        <span className="font-semibold">{t(language, 'soldToLabel')}:</span>{' '}
+                        {selectedUnit.soldToCustomerName}
+                      </div>
+                    )}
+                    {selectedUnit.soldByName && (
+                      <div className="text-neutral-700">
+                        <span className="font-semibold">{t(language, 'colSoldBy')}:</span>{' '}
+                        {selectedUnit.soldByName}
+                        {selectedUnit.soldByEmail ? ` (${selectedUnit.soldByEmail})` : ''}
+                      </div>
+                    )}
+                  </div>
+                )}
+              {selectedUnit.notes && (
+                <div className="p-3 rounded-lg bg-[#F6F7F9] border border-neutral-200 text-xs text-neutral-700">
+                  {selectedUnit.notes}
+                </div>
+              )}
+              {unitMovements.length === 0 ? (
+                <p className="text-xs text-neutral-500">{t(language, 'noMovementsYet')}</p>
+              ) : (
+                <div className="divide-y divide-neutral-100">
+                  {unitMovements.map((m) => (
+                    <div key={m.id} className="py-3 first:pt-0 last:pb-0 text-xs">
+                      <div className="flex items-center justify-between font-semibold text-[#0B0C0E]">
+                        <span>{translateEnumLabel(language, m.movementType)}</span>
+                        <span className="font-mono text-neutral-500 tabular-nums">
+                          {new Date(m.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-neutral-600 mt-1">{m.reason}</p>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">
+                        {m.fromLocation} → {m.toLocation} · {m.performedByEmail}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

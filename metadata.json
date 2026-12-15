@@ -1,0 +1,6 @@
+{
+  "name": "BEU ERP",
+  "description": "Enterprise Resource Planning (ERP) System developed by BEU",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
