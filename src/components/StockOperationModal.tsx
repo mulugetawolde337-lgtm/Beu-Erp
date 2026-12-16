@@ -12,6 +12,7 @@ import { mapInventoryErrorCode } from '../utils/localStateEngine';
 import { t } from '../i18n/translations';
 import { RolePermissions } from '../utils/rbac';
 import { ExecuteStockMovementPayload } from '../services/erpFirestore';
+import { formatPhase2Error } from '../services/supabasePhase2';
 
 interface StockOperationModalProps {
   language: Language;
@@ -81,6 +82,10 @@ export function StockOperationModal({
         return t(language, 'opReserve');
       case MovementType.RELEASE:
         return t(language, 'opRelease');
+      case MovementType.RETURN:
+        return t(language, 'opReturn');
+      default:
+        return String(op);
     }
   };
 
@@ -160,7 +165,7 @@ export function StockOperationModal({
       });
       onClose();
     } catch (err) {
-      setError(t(language, mapInventoryErrorCode(err)));
+      setError(formatPhase2Error(err, language) || t(language, mapInventoryErrorCode(err)));
     } finally {
       setSubmitting(false);
     }

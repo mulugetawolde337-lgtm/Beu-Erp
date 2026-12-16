@@ -1,6 +1,7 @@
-import { Globe, Menu } from 'lucide-react';
+import { Cloud, CloudUpload, Globe, Lock, Menu, RefreshCw, WifiOff } from 'lucide-react';
 import { ActiveView, CompanyProfile, Language } from '../types/erp';
 import { t, TranslationKey } from '../i18n/translations';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { PWAInstallButton } from './PWAInstallButton';
 import { BrandLogo } from './BrandLogo';
 
@@ -10,6 +11,12 @@ interface TopBarProps {
   company: CompanyProfile;
   onToggleLanguage: () => void;
   onOpenMobileMenu: () => void;
+  isLocalMode?: boolean;
+  hasPendingCloudWrites?: boolean;
+  pendingOfflineSyncCount?: number;
+  onOpenCloudSync?: () => void;
+  pinEnabled?: boolean;
+  onLockOrSetupPin?: () => void;
 }
 
 const VIEW_TITLE_MAP: Record<ActiveView, TranslationKey> = {
@@ -22,6 +29,7 @@ const VIEW_TITLE_MAP: Record<ActiveView, TranslationKey> = {
   phase2_imports: 'navImports',
   phase3_sales: 'navSales',
   phase4_finance: 'navFinance',
+  admin_backup: 'navBackup',
 };
 
 export function TopBar({
@@ -30,8 +38,31 @@ export function TopBar({
   company,
   onToggleLanguage,
   onOpenMobileMenu,
+  isLocalMode = false,
+  hasPendingCloudWrites = false,
+  pendingOfflineSyncCount = 0,
+  onOpenCloudSync,
+  pinEnabled = false,
+  onLockOrSetupPin,
 }: TopBarProps) {
+  const isOnline = useOnlineStatus();
   const brandLabel = company.isConfigured ? company.companyName : t(language, 'brandName');
+
+  const syncLabel = isLocalMode
+    ? t(language, 'syncStatusLocal')
+    : !isOnline
+      ? t(language, 'syncStatusOfflineQueued')
+      : hasPendingCloudWrites
+        ? t(language, 'syncStatusSyncing')
+        : t(language, 'syncStatusCloud');
+
+  const syncButtonStyle = isLocalMode
+    ? 'border-amber-300 bg-amber-50 text-[#0B0C0E] hover:bg-amber-100'
+    : !isOnline
+      ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+      : hasPendingCloudWrites
+        ? 'border-neutral-300 bg-neutral-50 text-[#0B0C0E] hover:bg-neutral-100'
+        : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100';
 
   return (
     <header className="h-16 bg-white border-b border-neutral-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 shrink-0 no-print">
@@ -51,6 +82,7 @@ export function TopBar({
             <img
               src={company.logoUrl}
               alt={brandLabel}
+              referrerPolicy="no-referrer"
               className="w-6 h-6 rounded object-contain border border-neutral-200 bg-white hidden sm:block shrink-0"
             />
           ) : (
@@ -68,8 +100,45 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Right: PWA Install and Language Switcher */}
+      {/* Right: Cloud Sync Status, PWA Install, and Language Switcher */}
       <div className="flex items-center gap-2.5 shrink-0">
+        {onOpenCloudSync && (
+          <button
+            type="button"
+            onClick={onOpenCloudSync}
+            className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${syncButtonStyle}`}
+          >
+            {isLocalMode ? (
+              <CloudUpload className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            ) : !isOnline ? (
+              <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            ) : hasPendingCloudWrites ? (
+              <RefreshCw className="w-3.5 h-3.5 text-[#0B0C0E] animate-spin shrink-0" />
+            ) : (
+              <Cloud className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            )}
+            <span className="hidden md:inline">{syncLabel}</span>
+            {isLocalMode && pendingOfflineSyncCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-[#0B0C0E] text-[#FACC15] font-mono text-[10px] font-bold tabular-nums">
+                {pendingOfflineSyncCount}
+              </span>
+            )}
+          </button>
+        )}
+        {onLockOrSetupPin && (
+          <button
+            type="button"
+            onClick={onLockOrSetupPin}
+            title={pinEnabled ? t(language, 'pinLockNowBtn') : t(language, 'pinManageBtn')}
+            aria-label={pinEnabled ? t(language, 'pinLockNowBtn') : t(language, 'pinManageBtn')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5 text-[#0B0C0E]" />
+            <span className="hidden lg:inline">
+              {pinEnabled ? t(language, 'pinLockNowBtn') : t(language, 'pinManageBtn')}
+            </span>
+          </button>
+        )}
         <PWAInstallButton language={language} />
         <button
           type="button"

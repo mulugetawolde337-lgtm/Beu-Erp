@@ -907,6 +907,82 @@ export async function applyLocalCreateEmployee(
   };
 }
 
+export interface LocalSelfSignUpInput {
+  displayName: string;
+  email: string;
+  password: string;
+  preferredLanguage: Language;
+}
+
+export async function applyLocalSelfSignUp(
+  workspace: LocalWorkspaceData,
+  payload: LocalSelfSignUpInput,
+  now = new Date().toISOString(),
+): Promise<{ workspace: LocalWorkspaceData; profile: UserProfile }> {
+  const cleanName = payload.displayName.trim().slice(0, 120);
+  const cleanEmail = payload.email.trim().toLowerCase().slice(0, 200);
+
+  if (cleanName.length < 2) {
+    throw new Error('INVALID_SIGNUP_NAME');
+  }
+  if (!validateEmailFormat(cleanEmail)) {
+    throw new Error('auth/invalid-email');
+  }
+  if (!validatePasswordStrength(payload.password).valid) {
+    throw new Error('WEAK_PASSWORD');
+  }
+  if (workspace.users.some((u) => u.email.trim().toLowerCase() === cleanEmail)) {
+    throw new Error('auth/email-already-in-use');
+  }
+
+  const newUid = makeId('local-emp');
+  const hashed = await hashLocalPassword(payload.password);
+
+  const profile: UserProfile = {
+    uid: newUid,
+    email: cleanEmail,
+    displayName: cleanName,
+    role: UserRole.WAREHOUSE_EMPLOYEE,
+    department: 'Pending Approval',
+    isActive: false,
+    mustChangePassword: false,
+    preferredLanguage: payload.preferredLanguage,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const logEntry: AuditLog = {
+    id: makeId('log'),
+    actorUid: newUid,
+    actorEmail: cleanEmail,
+    actorRole: UserRole.WAREHOUSE_EMPLOYEE,
+    action: 'SELF_SIGNUP_REQUEST',
+    entityType: 'user',
+    entityId: newUid,
+    summary: `Pending staff registration submitted offline by ${cleanName} (${cleanEmail})`,
+    createdAt: now,
+  };
+
+  return {
+    profile,
+    workspace: {
+      ...workspace,
+      users: [...workspace.users, profile],
+      credentials: {
+        ...(workspace.credentials ?? {}),
+        [newUid]: {
+          salt: hashed.salt,
+          hash: hashed.hash,
+          updatedAt: now,
+        },
+      },
+      auditLogs: [logEntry, ...workspace.auditLogs],
+      pendingOfflineSyncCount: (workspace.pendingOfflineSyncCount ?? 0) + 1,
+      updatedAt: now,
+    },
+  };
+}
+
 export function applyLocalUpdateEmployee(
   workspace: LocalWorkspaceData,
   actor: UserProfile,

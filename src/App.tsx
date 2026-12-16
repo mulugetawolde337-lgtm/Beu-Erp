@@ -39,15 +39,20 @@ import {
   fetchStockMovements,
   fetchSuppliers,
   fetchUsersDirectory,
+  flushPendingCloudWrites,
+  pushLocalWorkspaceToCloudAtomic,
+  PushWorkspaceToCloudResult,
   receiveImportOrderAtomic,
   recordImportPaymentAtomic,
   recordSalePaymentAtomic,
   registerProductAtomic,
   RegisterProductPayload,
+  requestCloudEmployeeAccess,
   resetEmployeeAccess,
   saveCompanyProfile,
   SaveCompanyProfilePayload,
   seedStarterCatalogOnce,
+  subscribeCloudWorkspace,
   updateEmployeeRoleAndStatus,
   updateFinancialSettingsAtomic,
   updateProductDetails,
@@ -60,6 +65,7 @@ import {
   readLocalSessionUid,
   saveCloudOfflineSnapshot,
   saveLocalWorkspace,
+  setLocalModeActiveFlag,
   writeLocalSessionUid,
 } from './services/localErpDb';
 import {
@@ -113,6 +119,7 @@ import {
   applyLocalRecordSalePayment,
   applyLocalResetEmployeeAccess,
   applyLocalSeedStarterCatalog,
+  applyLocalSelfSignUp,
   applyLocalStockOperation,
   applyLocalUpdateEmployee,
   applyLocalUpdateFinancialSettings,
@@ -121,6 +128,10 @@ import {
   LocalWorkspaceData,
   parseLocalWorkspaceBackup,
 } from './utils/localStateEngine';
+import {
+  markWorkspacePendingPush,
+  markWorkspaceSyncedToCloud,
+} from './utils/syncEngine';
 import { computeFinancialSummary, createDefaultFinancialSettings } from './utils/phase234Logic';
 import { t, TranslationKey } from './i18n/translations';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -140,12 +151,85 @@ import { UsersRolesView } from './components/UsersRolesView';
 import { ImportsSuppliersView } from './components/ImportsSuppliersView';
 import { SalesCustomersView } from './components/SalesCustomersView';
 import { FinanceAccountingView } from './components/FinanceAccountingView';
-import { CreateEmployeeModal } from './components/CreateEmployeeModal';
+import { AdminBackupRestoreView } from './components/AdminBackupRestoreView';
+import {
+  bootstrapCompanyViaEdgeFunction,
+  checkSupabaseWorkspaceConfigured,
+  completeSupabasePasswordChange,
+  createStaffViaEdgeFunction,
+  fetchSupabaseAuditLogs,
+  fetchSupabaseCompanyAndSettings,
+  fetchSupabaseProfile,
+  fetchSupabaseUsersDirectory,
+  getSupabaseMfaState,
+  logSupabaseSecurityEvent,
+  resetStaffPasswordViaEdgeFunction,
+  signInWithSupabaseIdentifier,
+  signOutSupabase,
+  updateStaffRoleStatusViaEdgeFunction,
+  updateSupabaseUserLanguage,
+  verifySupabaseAuditChain,
+} from './services/supabaseAuth';
+import {
+  approveSaleDiscountSupabase,
+  createCustomerSupabase,
+  executeStockMovementSupabase,
+  expireStaleReservationsSupabase,
+  fetchSupabaseCatalogWithStock,
+  fetchSupabaseCustomersAndSales,
+  fetchSupabaseMovementsEnriched,
+  fetchSupabaseSerialUnitsWithProducts,
+  finalizeInvoiceSupabase,
+  issueCreditNoteSupabase,
+  recordSalePaymentSupabase,
+  registerProductSupabase,
+  saveSaleDraftSupabase,
+  updateProductSupabase,
+} from './services/supabasePhase2';
+import {
+  advanceImportOrderStatusSupabase,
+  createExpenseSupabase,
+  createImportOrderSupabase,
+  createSupplierSupabase,
+  fetchSupabaseCashBankLedger,
+  fetchSupabaseExpenses,
+  fetchSupabaseImportOrders,
+  fetchSupabaseSuppliers,
+  receiveImportOrderSupabase,
+  recordImportPaymentSupabase,
+  updateFinancialSettingsSupabase,
+} from './services/supabasePhase3';
+import { getSupabaseClient, isSupabaseConfigured } from './lib/supabase';
+import { roleRequiresMfa } from './utils/roleMapping';
+import {
+  checkClientLoginRateLimit,
+  mapSupabaseAuthError,
+  recordClientLoginAttempt,
+  SESSION_INACTIVITY_TIMEOUT_MS,
+} from './utils/supabaseAuthSecurity';
+import {
+  clearPinCacheForUser,
+  readPinMetaForUser,
+  savePinEncryptedCache,
+  unlockPinEncryptedCache,
+} from './utils/pinCryptoCache';
+import {
+  enqueueOfflineDraft,
+  loadOfflineDrafts,
+  OfflineSaleDraft,
+  removeOfflineDraft,
+  saveOfflineDrafts,
+} from './utils/offlineDraftQueue';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { CreateEmployeeModal, type ExtendedCreateEmployeePayload } from './components/CreateEmployeeModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { AccountStatusScreen } from './components/AccountStatusScreen';
 import { CompanySettingsModal } from './components/CompanySettingsModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BrandLogo } from './components/BrandLogo';
+import { MfaGateScreen } from './components/MfaGateScreen';
+import { PinLockOverlay } from './components/PinLockOverlay';
 
 const UI_LANGUAGE_STORAGE_KEY = 'beu_erp_ui_language';
 
@@ -180,8 +264,13 @@ function AppContent() {
     typeof window !== 'undefined' ? window.location.pathname : '/',
   );
   const [orgConfigured, setOrgConfigured] = useState<boolean | null>(null);
+  const [bootChecked, setBootChecked] = useState<boolean>(false);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [isLocalMode, setIsLocalMode] = useState<boolean>(false);
+  const [hasLocalWorkspace, setHasLocalWorkspace] = useState<boolean>(false);
+  const [pendingOfflineSyncCount, setPendingOfflineSyncCount] = useState<number>(0);
+  const [hasPendingCloudWrites, setHasPendingCloudWrites] = useState<boolean>(false);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | undefined>(undefined);
   const isLocalModeRef = useRef(false);
   isLocalModeRef.current = isLocalMode;
   const localWorkspaceRef = useRef<LocalWorkspaceData | null>(null);
@@ -215,7 +304,6 @@ function AppContent() {
     createDefaultCompanyProfile(),
   );
 
-  // Modals
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
@@ -223,6 +311,17 @@ function AppContent() {
   const [createEmployeeOpen, setCreateEmployeeOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [companyModalOpen, setCompanyModalOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+
+  // Phase 1 & 2 Security State: Supabase mode, MFA Gate, App PIN Lock, Login Cooldown & Offline Draft Queue
+  const supabaseEnabled = isSupabaseConfigured();
+  const isOnline = useOnlineStatus();
+  const [mfaGateRequired, setMfaGateRequired] = useState(false);
+  const [pinOverlayMode, setPinOverlayMode] = useState<'unlock' | 'setup' | null>(null);
+  const [pinEnabled, setPinEnabled] = useState(false);
+  const activeSessionPinRef = useRef<string | null>(null);
+  const [loginCooldownSec, setLoginCooldownSec] = useState(0);
+  const [offlineDrafts, setOfflineDrafts] = useState<OfflineSaleDraft[]>([]);
 
   // Browser history synchronization
   useEffect(() => {
@@ -260,107 +359,211 @@ function AppContent() {
     }
   }, [userProfile, companyProfile]);
 
-  const refreshAllData = useCallback(async (profile: UserProfile) => {
+  const refreshSupabaseData = useCallback(async (profile: UserProfile) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const queued = await loadOfflineDrafts(
+        profile.uid,
+        activeSessionPinRef.current ?? undefined,
+      ).catch(() => []);
+      setOfflineDrafts(queued);
+      return;
+    }
     setLoadingData(true);
     try {
       const perms = getPermissionsForRole(profile.role, profile.isActive);
-      const [
-        prods,
-        serials,
-        movs,
-        dir,
-        remoteCompany,
-        remoteSuppliers,
-        remoteImportOrders,
-        remoteCustomers,
-        remoteSales,
-        remoteExpenses,
-        remoteLedger,
-        remoteFinSettings,
-      ] = await Promise.all([
-        fetchProducts(),
-        fetchSerialUnits(),
-        fetchStockMovements(),
-        fetchUsersDirectory(profile),
-        fetchCompanyProfile().catch(() => null),
-        perms.canViewImports ? fetchSuppliers().catch(() => []) : Promise.resolve([]),
-        perms.canViewImports ? fetchImportOrders().catch(() => []) : Promise.resolve([]),
-        perms.canViewSales ? fetchCustomers().catch(() => []) : Promise.resolve([]),
-        perms.canViewSales ? fetchSales().catch(() => []) : Promise.resolve([]),
-        perms.canViewFinance ? fetchExpenses().catch(() => []) : Promise.resolve([]),
-        perms.canViewFinance ? fetchLedgerEntries().catch(() => []) : Promise.resolve([]),
-        fetchFinancialSettings().catch(() => createDefaultFinancialSettings()),
-      ]);
+      const [{ company: remoteCompany, settings: remoteSettings }, prods, movs, dir, queuedDrafts] =
+        await Promise.all([
+          fetchSupabaseCompanyAndSettings(),
+          fetchSupabaseCatalogWithStock(profile.role),
+          fetchSupabaseMovementsEnriched(),
+          fetchSupabaseUsersDirectory(profile),
+          loadOfflineDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(() => []),
+        ]);
+
+      const [serials, salesBundle, remoteSuppliers, remoteExpenses, remoteLedger] =
+        await Promise.all([
+          fetchSupabaseSerialUnitsWithProducts(profile.role, prods),
+          perms.canViewSales
+            ? fetchSupabaseCustomersAndSales({ role: profile.role, usersDir: dir, products: prods })
+            : Promise.resolve({ customers: [], sales: [] }),
+          perms.canViewImports ? fetchSupabaseSuppliers().catch(() => []) : Promise.resolve([]),
+          perms.canViewFinance ? fetchSupabaseExpenses().catch(() => []) : Promise.resolve([]),
+          perms.canViewFinance ? fetchSupabaseCashBankLedger().catch(() => []) : Promise.resolve([]),
+        ]);
+
+      const remoteImportOrders = perms.canViewImports
+        ? await fetchSupabaseImportOrders(prods).catch(() => [])
+        : [];
+
       const resolvedCompany = remoteCompany ?? createDefaultCompanyProfile();
       if (remoteCompany?.isConfigured) {
         setOrgConfigured(true);
       }
       setCompanyProfile(resolvedCompany);
+      setFinancialSettings(remoteSettings);
       setProducts(prods);
       setSerialUnits(serials);
       setMovements(movs);
       setUsersDir(dir);
       setSuppliers(remoteSuppliers);
       setImportOrders(remoteImportOrders);
-      setCustomers(remoteCustomers);
-      setSales(remoteSales);
+      setCustomers(salesBundle.customers);
+      setSales(salesBundle.sales);
       setExpenses(remoteExpenses);
       setLedgerEntries(remoteLedger);
-      setFinancialSettings(remoteFinSettings);
+      setOfflineDrafts(queuedDrafts);
 
       let logs: AuditLog[] = [];
       if (perms.canViewAuditLogs) {
-        logs = await fetchAuditLogs();
+        logs = await fetchSupabaseAuditLogs();
         setAuditLogs(logs);
+      } else {
+        setAuditLogs([]);
       }
 
-      await saveCloudOfflineSnapshot(profile.uid, {
-        profile,
-        company: resolvedCompany,
-        products: prods,
-        serialUnits: serials,
-        movements: movs,
-        usersDir: dir,
-        suppliers: remoteSuppliers,
-        importOrders: remoteImportOrders,
-        customers: remoteCustomers,
-        sales: remoteSales,
-        expenses: remoteExpenses,
-        ledgerEntries: remoteLedger,
-        financialSettings: remoteFinSettings,
-        auditLogs: logs,
-        updatedAt: new Date().toISOString(),
-      });
-    } catch {
-      const cached = await loadCloudOfflineSnapshot(profile.uid);
-      if (cached) {
-        if (cached.company) {
-          setCompanyProfile(cached.company);
-          if (cached.company.isConfigured) {
-            setOrgConfigured(true);
-          }
-        }
-        setProducts(cached.products);
-        setSerialUnits(cached.serialUnits);
-        setMovements(cached.movements);
-        setUsersDir(cached.usersDir);
-        setSuppliers(cached.suppliers ?? []);
-        setImportOrders(cached.importOrders ?? []);
-        setCustomers(cached.customers ?? []);
-        setSales(cached.sales ?? []);
-        setExpenses(cached.expenses ?? []);
-        setLedgerEntries(cached.ledgerEntries ?? []);
-        setFinancialSettings(cached.financialSettings ?? createDefaultFinancialSettings());
-        setAuditLogs(cached.auditLogs);
+      const nowIso = new Date().toISOString();
+      setLastCloudSyncAt(nowIso);
+
+      if (activeSessionPinRef.current) {
+        await savePinEncryptedCache(profile.uid, activeSessionPinRef.current, {
+          profile,
+          company: resolvedCompany,
+          products: prods,
+          serialUnits: serials,
+          movements: movs,
+          usersDir: dir,
+          suppliers: remoteSuppliers,
+          importOrders: remoteImportOrders,
+          customers: salesBundle.customers,
+          sales: salesBundle.sales,
+          expenses: remoteExpenses,
+          ledgerEntries: remoteLedger,
+          financialSettings: remoteSettings,
+          auditLogs: logs,
+          updatedAt: nowIso,
+        }).catch(() => {});
       }
     } finally {
       setLoadingData(false);
     }
   }, []);
 
+  const refreshAllData = useCallback(
+    async (profile: UserProfile) => {
+      if (supabaseEnabled && !isLocalModeRef.current) {
+        await refreshSupabaseData(profile);
+        return;
+      }
+      setLoadingData(true);
+      try {
+        const perms = getPermissionsForRole(profile.role, profile.isActive);
+        const [
+          prods,
+          serials,
+          movs,
+          dir,
+          remoteCompany,
+          remoteSuppliers,
+          remoteImportOrders,
+          remoteCustomers,
+          remoteSales,
+          remoteExpenses,
+          remoteLedger,
+          remoteFinSettings,
+        ] = await Promise.all([
+          fetchProducts(),
+          fetchSerialUnits(),
+          fetchStockMovements(),
+          fetchUsersDirectory(profile),
+          fetchCompanyProfile().catch(() => null),
+          perms.canViewImports ? fetchSuppliers().catch(() => []) : Promise.resolve([]),
+          perms.canViewImports ? fetchImportOrders().catch(() => []) : Promise.resolve([]),
+          perms.canViewSales ? fetchCustomers().catch(() => []) : Promise.resolve([]),
+          perms.canViewSales ? fetchSales().catch(() => []) : Promise.resolve([]),
+          perms.canViewFinance ? fetchExpenses().catch(() => []) : Promise.resolve([]),
+          perms.canViewFinance ? fetchLedgerEntries().catch(() => []) : Promise.resolve([]),
+          fetchFinancialSettings().catch(() => createDefaultFinancialSettings()),
+        ]);
+        const resolvedCompany = remoteCompany ?? createDefaultCompanyProfile();
+        if (remoteCompany?.isConfigured) {
+          setOrgConfigured(true);
+        }
+        setCompanyProfile(resolvedCompany);
+        setProducts(prods);
+        setSerialUnits(serials);
+        setMovements(movs);
+        setUsersDir(dir);
+        setSuppliers(remoteSuppliers);
+        setImportOrders(remoteImportOrders);
+        setCustomers(remoteCustomers);
+        setSales(remoteSales);
+        setExpenses(remoteExpenses);
+        setLedgerEntries(remoteLedger);
+        setFinancialSettings(remoteFinSettings);
+
+        let logs: AuditLog[] = [];
+        if (perms.canViewAuditLogs) {
+          logs = await fetchAuditLogs();
+          setAuditLogs(logs);
+        }
+
+        const nowIso = new Date().toISOString();
+        setLastCloudSyncAt(nowIso);
+
+        await saveCloudOfflineSnapshot(profile.uid, {
+          profile,
+          company: resolvedCompany,
+          products: prods,
+          serialUnits: serials,
+          movements: movs,
+          usersDir: dir,
+          suppliers: remoteSuppliers,
+          importOrders: remoteImportOrders,
+          customers: remoteCustomers,
+          sales: remoteSales,
+          expenses: remoteExpenses,
+          ledgerEntries: remoteLedger,
+          financialSettings: remoteFinSettings,
+          auditLogs: logs,
+          updatedAt: nowIso,
+        });
+      } catch {
+        const cached = await loadCloudOfflineSnapshot(profile.uid);
+        if (cached) {
+          if (cached.company) {
+            setCompanyProfile(cached.company);
+            if (cached.company.isConfigured) {
+              setOrgConfigured(true);
+            }
+          }
+          setProducts(cached.products);
+          setSerialUnits(cached.serialUnits);
+          setMovements(cached.movements);
+          setUsersDir(cached.usersDir);
+          setSuppliers(cached.suppliers ?? []);
+          setImportOrders(cached.importOrders ?? []);
+          setCustomers(cached.customers ?? []);
+          setSales(cached.sales ?? []);
+          setExpenses(cached.expenses ?? []);
+          setLedgerEntries(cached.ledgerEntries ?? []);
+          setFinancialSettings(cached.financialSettings ?? createDefaultFinancialSettings());
+          setAuditLogs(cached.auditLogs);
+        }
+      } finally {
+        setLoadingData(false);
+      }
+    },
+    [supabaseEnabled, refreshSupabaseData],
+  );
+
   const applyLocalWorkspaceToState = useCallback(
     (ws: LocalWorkspaceData, activeUser?: UserProfile | null) => {
       localWorkspaceRef.current = ws;
+      setHasLocalWorkspace(Boolean(ws.company?.isConfigured));
+      setPendingOfflineSyncCount(ws.pendingOfflineSyncCount ?? 0);
+      if (ws.lastCloudSyncAt) {
+        setLastCloudSyncAt(ws.lastCloudSyncAt);
+      }
       setIsLocalMode(true);
       setOrgConfigured(Boolean(ws.company?.isConfigured));
       setLanguage(ws.language);
@@ -383,7 +586,7 @@ function AppContent() {
         setFinancialSettings(ws.financialSettings ?? createDefaultFinancialSettings());
         setAuditLogs(ws.auditLogs);
       } else {
-        setCompanyProfile(createDefaultCompanyProfile());
+        setCompanyProfile(ws.company ?? createDefaultCompanyProfile());
         setProducts([]);
         setSerialUnits([]);
         setMovements([]);
@@ -401,14 +604,21 @@ function AppContent() {
     [],
   );
 
-  // Load initial local workspace or Firebase Auth session
+  // Initial local workspace detection on boot (offline-first local priority)
   useEffect(() => {
     let active = true;
-    let unsubAuth: (() => void) | null = null;
-
-    const init = async () => {
+    const boot = async () => {
       const existingLocal = await loadLocalWorkspace().catch(() => null);
       if (!active) return;
+
+      if (existingLocal) {
+        localWorkspaceRef.current = existingLocal;
+        setHasLocalWorkspace(Boolean(existingLocal.company?.isConfigured));
+        setPendingOfflineSyncCount(existingLocal.pendingOfflineSyncCount ?? 0);
+        if (existingLocal.lastCloudSyncAt) {
+          setLastCloudSyncAt(existingLocal.lastCloudSyncAt);
+        }
+      }
 
       if (existingLocal && existingLocal.activeMode === 'local' && existingLocal.company?.isConfigured) {
         const sessionUid = readLocalSessionUid();
@@ -418,16 +628,115 @@ function AppContent() {
         applyLocalWorkspaceToState(existingLocal, matchedUser);
         setConnectionOk(true);
         setAuthReady(true);
+        setBootChecked(true);
         return;
       }
 
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setConnectionOk(false);
-        setOrgConfigured(false);
+      setIsLocalMode(false);
+      setBootChecked(true);
+    };
+
+    boot();
+    return () => {
+      active = false;
+    };
+  }, [applyLocalWorkspaceToState]);
+
+  // Supabase Auth listener (authoritative Phase 1 backend when configured)
+  useEffect(() => {
+    if (!bootChecked || isLocalMode || !supabaseEnabled) return;
+    let active = true;
+    const supabase = getSupabaseClient();
+
+    const syncSupabaseSession = async () => {
+      try {
+        const configured = await checkSupabaseWorkspaceConfigured();
+        if (active) setOrgConfigured(configured);
+      } catch {
+        if (active) setOrgConfigured((prev) => prev ?? false);
+      }
+
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+
+      if (!data.session?.user) {
+        setUserProfile(null);
+        setMfaGateRequired(false);
+        setAuthReady(true);
+        setConnectionOk(true);
+        return;
+      }
+
+      const profile = await fetchSupabaseProfile(data.session.user.id);
+      if (!active) return;
+      if (!profile) {
+        setUserProfile(null);
+        setMfaGateRequired(false);
         setAuthReady(true);
         return;
       }
 
+      setUserProfile(profile);
+      setLanguage(profile.preferredLanguage);
+      writeStoredUiLanguage(profile.preferredLanguage);
+      setPinEnabled(readPinMetaForUser(profile.uid).enabled);
+      setConnectionOk(true);
+
+      if (profile.isActive && roleRequiresMfa(profile.role)) {
+        const mfa = await getSupabaseMfaState().catch(() => null);
+        if (!active) return;
+        if (!mfa || mfa.currentLevel !== 'aal2') {
+          setMfaGateRequired(true);
+          setAuthReady(true);
+          return;
+        }
+      }
+
+      setMfaGateRequired(false);
+      setAuthReady(true);
+      if (profile.isActive) {
+        await refreshSupabaseData(profile);
+      }
+    };
+
+    void syncSupabaseSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active || setupCompletingRef.current || isLocalModeRef.current) return;
+      if (!session?.user) {
+        setUserProfile(null);
+        setMfaGateRequired(false);
+        setCompanyProfile(createDefaultCompanyProfile());
+        setAuthReady(true);
+        return;
+      }
+      void syncSupabaseSession();
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [bootChecked, isLocalMode, supabaseEnabled, refreshSupabaseData]);
+
+  // Attach Firebase Auth listener only when running in legacy Cloud Mode without Supabase
+  useEffect(() => {
+    if (!bootChecked || isLocalMode || supabaseEnabled) return;
+
+    let active = true;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setConnectionOk(false);
+      fetchOrgSetupStatus()
+        .then((configured) => {
+          if (active) setOrgConfigured(configured);
+        })
+        .catch(() => {
+          if (active) setOrgConfigured((prev) => prev ?? false);
+        });
+    } else {
       testFirestoreConnection().then((ok) => {
         if (active) setConnectionOk(ok);
       });
@@ -439,80 +748,234 @@ function AppContent() {
         .catch(() => {
           if (active) setOrgConfigured(false);
         });
+    }
 
-      unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
-        if (!active || setupCompletingRef.current || isLocalModeRef.current) return;
+    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active || setupCompletingRef.current || isLocalModeRef.current) return;
 
-        if (!fbUser) {
+      if (!fbUser) {
+        setUserProfile(null);
+        setPendingBootstrapEmail(null);
+        setCompanyProfile(createDefaultCompanyProfile());
+        setAuthReady(true);
+        return;
+      }
+
+      try {
+        const profile = await ensureUserProfile(fbUser, languageRef.current);
+        if (!active) return;
+        setPendingBootstrapEmail(null);
+        setUserProfile(profile);
+        setLanguage(profile.preferredLanguage);
+        writeStoredUiLanguage(profile.preferredLanguage);
+        setAuthReady(true);
+        if (profile.isActive) {
+          await refreshAllData(profile);
+        }
+      } catch (err) {
+        if (!active) return;
+        if (err instanceof Error && err.message === 'BOOTSTRAP_EMAIL_VERIFICATION_REQUIRED') {
+          setPendingBootstrapEmail(fbUser.email ?? '');
           setUserProfile(null);
-          setPendingBootstrapEmail(null);
-          setCompanyProfile(createDefaultCompanyProfile());
           setAuthReady(true);
           return;
         }
-
-        try {
-          const profile = await ensureUserProfile(fbUser, languageRef.current);
-          if (!active) return;
-          setPendingBootstrapEmail(null);
-          setUserProfile(profile);
-          setLanguage(profile.preferredLanguage);
-          writeStoredUiLanguage(profile.preferredLanguage);
-          setAuthReady(true);
-          if (profile.isActive) {
-            await refreshAllData(profile);
-          }
-        } catch (err) {
-          if (!active) return;
-          if (err instanceof Error && err.message === 'BOOTSTRAP_EMAIL_VERIFICATION_REQUIRED') {
-            setPendingBootstrapEmail(fbUser.email ?? '');
-            setUserProfile(null);
-            setAuthReady(true);
-            return;
-          }
-          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-            const cached = await loadCloudOfflineSnapshot(fbUser.uid);
-            if (cached && active) {
-              if (cached.company) {
-                setCompanyProfile(cached.company);
-                if (cached.company.isConfigured) {
-                  setOrgConfigured(true);
-                }
-              }
-              setUserProfile(cached.profile);
-              setLanguage(cached.profile.preferredLanguage);
-              setProducts(cached.products);
-              setSerialUnits(cached.serialUnits);
-              setMovements(cached.movements);
-              setUsersDir(cached.usersDir);
-              setSuppliers(cached.suppliers ?? []);
-              setImportOrders(cached.importOrders ?? []);
-              setCustomers(cached.customers ?? []);
-              setSales(cached.sales ?? []);
-              setExpenses(cached.expenses ?? []);
-              setLedgerEntries(cached.ledgerEntries ?? []);
-              setFinancialSettings(cached.financialSettings ?? createDefaultFinancialSettings());
-              setAuditLogs(cached.auditLogs);
-              setConnectionOk(false);
-              setAuthReady(true);
-              return;
+        const cached = await loadCloudOfflineSnapshot(fbUser.uid).catch(() => null);
+        if (cached && active && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          if (cached.company) {
+            setCompanyProfile(cached.company);
+            if (cached.company.isConfigured) {
+              setOrgConfigured(true);
             }
           }
-          setAuthErrorKey(mapFirebaseAuthErrorCode(err));
-          setUserProfile(null);
-          await logOut().catch(() => {});
+          setUserProfile(cached.profile);
+          setLanguage(cached.profile.preferredLanguage);
+          setProducts(cached.products);
+          setSerialUnits(cached.serialUnits);
+          setMovements(cached.movements);
+          setUsersDir(cached.usersDir);
+          setSuppliers(cached.suppliers ?? []);
+          setImportOrders(cached.importOrders ?? []);
+          setCustomers(cached.customers ?? []);
+          setSales(cached.sales ?? []);
+          setExpenses(cached.expenses ?? []);
+          setLedgerEntries(cached.ledgerEntries ?? []);
+          setFinancialSettings(cached.financialSettings ?? createDefaultFinancialSettings());
+          setAuditLogs(cached.auditLogs);
+          setConnectionOk(false);
           setAuthReady(true);
+          return;
         }
-      });
-    };
-
-    init();
+        setAuthErrorKey(mapFirebaseAuthErrorCode(err));
+        setUserProfile(null);
+        await logOut().catch(() => {});
+        setAuthReady(true);
+      }
+    });
 
     return () => {
       active = false;
-      unsubAuth?.();
+      unsubAuth();
     };
-  }, [applyLocalWorkspaceToState, refreshAllData]);
+  }, [bootChecked, isLocalMode, refreshAllData]);
+
+  // Real-time multi-device Firestore subscription (legacy mode only; skipped when Supabase is active)
+  useEffect(() => {
+    if (!bootChecked || isLocalMode || supabaseEnabled || !userProfile?.isActive) {
+      setHasPendingCloudWrites(false);
+      return;
+    }
+
+    const unsub = subscribeCloudWorkspace(userProfile, {
+      onCompany: (c) => {
+        setCompanyProfile(c);
+        if (c.isConfigured) setOrgConfigured(true);
+        setLastCloudSyncAt(new Date().toISOString());
+      },
+      onProducts: setProducts,
+      onSerialUnits: setSerialUnits,
+      onMovements: setMovements,
+      onUsers: setUsersDir,
+      onSuppliers: setSuppliers,
+      onImportOrders: setImportOrders,
+      onCustomers: setCustomers,
+      onSales: setSales,
+      onExpenses: setExpenses,
+      onLedgerEntries: setLedgerEntries,
+      onFinancialSettings: setFinancialSettings,
+      onAuditLogs: setAuditLogs,
+      onPendingWritesChange: (pending) => {
+        setHasPendingCloudWrites(pending);
+        if (!pending) {
+          setLastCloudSyncAt(new Date().toISOString());
+        }
+      },
+    });
+
+    return () => {
+      unsub();
+    };
+  }, [bootChecked, isLocalMode, supabaseEnabled, userProfile]);
+
+  // Countdown timer for rate-limited sign-in attempts
+  useEffect(() => {
+    if (loginCooldownSec <= 0) return;
+    const timer = setInterval(() => {
+      setLoginCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [loginCooldownSec]);
+
+  // Sync PIN metadata flag whenever userProfile changes
+  useEffect(() => {
+    if (!userProfile) {
+      setPinEnabled(false);
+      setPinOverlayMode(null);
+      activeSessionPinRef.current = null;
+      return;
+    }
+    setPinEnabled(readPinMetaForUser(userProfile.uid).enabled);
+  }, [userProfile]);
+
+  // Session inactivity timeout (auto-locks with PIN if enabled, else signs out)
+  useEffect(() => {
+    if (!userProfile?.isActive || mfaGateRequired) return;
+    let timeoutId: ReturnType<typeof setTimeout>;
+    const resetTimer = () => {
+      clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        const meta = readPinMetaForUser(userProfile.uid);
+        if (meta.enabled) {
+          setPinOverlayMode('unlock');
+          if (supabaseEnabled && !isLocalModeRef.current) {
+            void logSupabaseSecurityEvent(
+              'PIN_LOCK_ACTIVATED',
+              'session',
+              userProfile.uid,
+              'Session auto-locked after inactivity timeout',
+            ).catch(() => {});
+          }
+        } else if (supabaseEnabled && !isLocalModeRef.current) {
+          void signOutSupabase().finally(() => {
+            setUserProfile(null);
+          });
+        }
+      }, SESSION_INACTIVITY_TIMEOUT_MS);
+    };
+
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+
+    return () => {
+      clearTimeout(timeoutId);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [userProfile, mfaGateRequired, supabaseEnabled]);
+
+  // Auto-flush queued Cloud writes and refresh connection status on internet reconnect
+  useEffect(() => {
+    if (isLocalMode) return;
+    const handleOnline = () => {
+      setConnectionOk(true);
+      flushPendingCloudWrites()
+        .then(() => {
+          setLastCloudSyncAt(new Date().toISOString());
+        })
+        .catch(() => {});
+    };
+    const handleOffline = () => {
+      setConnectionOk(false);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [isLocalMode]);
+
+  // Keep CloudOfflineSnapshot updated whenever live Cloud data settles
+  useEffect(() => {
+    if (isLocalMode || !userProfile?.isActive || hasPendingCloudWrites) return;
+    const timer = setTimeout(() => {
+      saveCloudOfflineSnapshot(userProfile.uid, {
+        profile: userProfile,
+        company: companyProfile,
+        products,
+        serialUnits,
+        movements,
+        usersDir,
+        suppliers,
+        importOrders,
+        customers,
+        sales,
+        expenses,
+        ledgerEntries,
+        financialSettings,
+        auditLogs,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [
+    isLocalMode,
+    hasPendingCloudWrites,
+    userProfile,
+    companyProfile,
+    products,
+    serialUnits,
+    movements,
+    usersDir,
+    suppliers,
+    importOrders,
+    customers,
+    sales,
+    expenses,
+    ledgerEntries,
+    financialSettings,
+    auditLogs,
+  ]);
 
   const permissions = useMemo(
     () => getPermissionsForRole(userProfile?.role, userProfile?.isActive ?? false),
@@ -541,12 +1004,14 @@ function AppContent() {
     async (
       mutate: (ws: LocalWorkspaceData) => LocalWorkspaceData,
       nextActiveUser?: UserProfile | null,
+      countAsPendingPush = true,
     ) => {
       const base = localWorkspaceRef.current ?? (await loadLocalWorkspace());
       if (!base) {
         throw new Error('LOCAL_WORKSPACE_MISSING');
       }
-      const nextWs = mutate(base);
+      const mutated = mutate(base);
+      const nextWs = countAsPendingPush ? markWorkspacePendingPush(mutated) : mutated;
       await saveLocalWorkspace(nextWs);
       const resolvedUser =
         nextActiveUser !== undefined
@@ -562,22 +1027,30 @@ function AppContent() {
     setLanguage(next);
     writeStoredUiLanguage(next);
     if (isLocalModeRef.current && localWorkspaceRef.current) {
-      await persistLocalWorkspaceMutation((ws) => ({
-        ...ws,
-        language: next,
-        users: userProfile
-          ? ws.users.map((u) =>
-              u.uid === userProfile.uid
-                ? { ...u, preferredLanguage: next, updatedAt: new Date().toISOString() }
-                : u,
-            )
-          : ws.users,
-      })).catch(() => {});
+      await persistLocalWorkspaceMutation(
+        (ws) => ({
+          ...ws,
+          language: next,
+          users: userProfile
+            ? ws.users.map((u) =>
+                u.uid === userProfile.uid
+                  ? { ...u, preferredLanguage: next, updatedAt: new Date().toISOString() }
+                  : u,
+              )
+            : ws.users,
+        }),
+        undefined,
+        false,
+      ).catch(() => {});
       return;
     }
     if (userProfile) {
       try {
-        await updateUserLanguage(userProfile.uid, next);
+        if (supabaseEnabled && !isLocalModeRef.current) {
+          await updateSupabaseUserLanguage(userProfile.uid, next);
+        } else {
+          await updateUserLanguage(userProfile.uid, next);
+        }
       } catch {
         // non-blocking preference sync
       }
@@ -586,6 +1059,13 @@ function AppContent() {
 
   const handleSignIn = async (email: string, password: string, rememberMe: boolean) => {
     setAuthErrorKey(null);
+    const rate = checkClientLoginRateLimit(email);
+    if (rate.locked) {
+      setLoginCooldownSec(rate.retryAfterSec);
+      setAuthErrorKey('errLoginRateLimited');
+      return;
+    }
+
     setSigningIn(true);
     try {
       const localWs = localWorkspaceRef.current ?? (await loadLocalWorkspace());
@@ -593,24 +1073,209 @@ function AppContent() {
         isLocalModeRef.current ||
         (localWs && localWs.activeMode === 'local' && localWs.company?.isConfigured)
       ) {
-        const profile = await authenticateLocalUser(localWs!, email, password);
-        const updatedWs: LocalWorkspaceData = {
-          ...localWs!,
-          currentUserId: profile.uid,
-          updatedAt: new Date().toISOString(),
-        };
-        await saveLocalWorkspace(updatedWs);
-        writeLocalSessionUid(profile.uid, rememberMe);
-        applyLocalWorkspaceToState(updatedWs, profile);
+        const cleanEmail = email.trim().toLowerCase();
+        const existingPending = localWs!.users.find(
+          (u) => u.email.trim().toLowerCase() === cleanEmail && !u.isActive,
+        );
+        try {
+          const profile = await authenticateLocalUser(localWs!, email, password);
+          recordClientLoginAttempt(email, true);
+          setLoginCooldownSec(0);
+          const updatedWs: LocalWorkspaceData = {
+            ...localWs!,
+            currentUserId: profile.uid,
+            updatedAt: new Date().toISOString(),
+          };
+          await saveLocalWorkspace(updatedWs);
+          writeLocalSessionUid(profile.uid, rememberMe);
+          applyLocalWorkspaceToState(updatedWs, profile);
+          setConnectionOk(true);
+          return;
+        } catch (localErr) {
+          if (
+            existingPending &&
+            existingPending.department === 'Pending Approval' &&
+            localErr instanceof Error &&
+            localErr.message === 'ACCOUNT_DEACTIVATED'
+          ) {
+            writeLocalSessionUid(existingPending.uid, rememberMe);
+            applyLocalWorkspaceToState(localWs!, existingPending);
+            setConnectionOk(true);
+            return;
+          }
+          throw localErr;
+        }
+      }
+
+      if (supabaseEnabled) {
+        const profile = await signInWithSupabaseIdentifier(email, password);
+        recordClientLoginAttempt(email, true);
+        setLoginCooldownSec(0);
+        setUserProfile(profile);
+        setLanguage(profile.preferredLanguage);
+        writeStoredUiLanguage(profile.preferredLanguage);
+
+        if (profile.isActive && roleRequiresMfa(profile.role)) {
+          const mfa = await getSupabaseMfaState().catch(() => null);
+          if (!mfa || mfa.currentLevel !== 'aal2') {
+            setMfaGateRequired(true);
+            return;
+          }
+        }
+        setMfaGateRequired(false);
+        if (profile.isActive) {
+          await refreshSupabaseData(profile);
+        }
+        return;
+      }
+
+      await signInWithEmail(email, password, rememberMe);
+      recordClientLoginAttempt(email, true);
+    } catch (err) {
+      const attempt = recordClientLoginAttempt(email, false);
+      if (attempt.locked) {
+        setLoginCooldownSec(attempt.retryAfterSec);
+      }
+      setAuthErrorKey(
+        supabaseEnabled ? mapSupabaseAuthError(err) : mapFirebaseAuthErrorCode(err),
+      );
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleSignUp = async (displayName: string, email: string, password: string) => {
+    setAuthErrorKey(null);
+    setSigningIn(true);
+    try {
+      const localWs = localWorkspaceRef.current ?? (await loadLocalWorkspace());
+      if (
+        isLocalModeRef.current ||
+        (localWs && localWs.activeMode === 'local' && localWs.company?.isConfigured)
+      ) {
+        const res = await applyLocalSelfSignUp(localWs!, {
+          displayName,
+          email,
+          password,
+          preferredLanguage: languageRef.current,
+        });
+        await saveLocalWorkspace(res.workspace);
+        writeLocalSessionUid(res.profile.uid, true);
+        applyLocalWorkspaceToState(res.workspace, res.profile);
         setConnectionOk(true);
         return;
       }
-      await signInWithEmail(email, password, rememberMe);
+
+      const pendingProfile = await requestCloudEmployeeAccess({
+        displayName,
+        email,
+        password,
+        preferredLanguage: languageRef.current,
+      });
+      setUserProfile(pendingProfile);
     } catch (err) {
       setAuthErrorKey(mapFirebaseAuthErrorCode(err));
     } finally {
       setSigningIn(false);
     }
+  };
+
+  const handleSwitchToCloudSignIn = async () => {
+    clearLocalSessionUid();
+    await setLocalModeActiveFlag(false);
+    setPendingBootstrapEmail(null);
+    setUsersNotice(null);
+    setUserProfile(null);
+    setCompanyProfile(createDefaultCompanyProfile());
+    setProducts([]);
+    setSerialUnits([]);
+    setMovements([]);
+    setUsersDir([]);
+    setSuppliers([]);
+    setImportOrders([]);
+    setCustomers([]);
+    setSales([]);
+    setExpenses([]);
+    setLedgerEntries([]);
+    setFinancialSettings(createDefaultFinancialSettings());
+    setAuditLogs([]);
+    setSyncModalOpen(false);
+    setAuthErrorKey(null);
+    isLocalModeRef.current = false;
+    setIsLocalMode(false);
+    setAuthReady(false);
+    navigatePath('/login', true);
+  };
+
+  const handleSwitchToLocalMode = async () => {
+    const existing = localWorkspaceRef.current ?? (await loadLocalWorkspace());
+    if (!existing || !existing.company?.isConfigured) return;
+    const updated: LocalWorkspaceData = {
+      ...existing,
+      activeMode: 'local',
+    };
+    await saveLocalWorkspace(updated);
+    await logOut().catch(() => {});
+    clearLocalSessionUid();
+    setAuthErrorKey(null);
+    setPendingBootstrapEmail(null);
+    applyLocalWorkspaceToState(updated, null);
+    setConnectionOk(true);
+    setAuthReady(true);
+    navigatePath('/', true);
+  };
+
+  const handlePushOfflineToCloud = async (params: {
+    adminEmail: string;
+    adminPassword: string;
+    adminDisplayName: string;
+  }): Promise<PushWorkspaceToCloudResult> => {
+    const localWs = localWorkspaceRef.current ?? (await loadLocalWorkspace());
+    if (!localWs) {
+      throw new Error('LOCAL_WORKSPACE_MISSING');
+    }
+
+    setupCompletingRef.current = true;
+    try {
+      const res = await pushLocalWorkspaceToCloudAtomic({
+        workspace: localWs,
+        adminEmail: params.adminEmail,
+        adminPassword: params.adminPassword,
+        adminDisplayName: params.adminDisplayName,
+        preferredLanguage: languageRef.current,
+      });
+
+      const nowIso = new Date().toISOString();
+      const syncedWs = markWorkspaceSyncedToCloud(localWs, nowIso);
+      await saveLocalWorkspace(syncedWs);
+      clearLocalSessionUid();
+      localWorkspaceRef.current = syncedWs;
+      setHasLocalWorkspace(Boolean(syncedWs.company?.isConfigured));
+      setPendingOfflineSyncCount(0);
+      setLastCloudSyncAt(nowIso);
+
+      isLocalModeRef.current = false;
+      setIsLocalMode(false);
+      setOrgConfigured(true);
+      setPendingBootstrapEmail(null);
+      setUserProfile(res.profile);
+      setCompanyProfile(res.company);
+      setConnectionOk(true);
+      setAuthReady(true);
+
+      await refreshAllData(res.profile);
+      return res;
+    } finally {
+      setupCompletingRef.current = false;
+    }
+  };
+
+  const handleRefreshCloudNow = async () => {
+    await flushPendingCloudWrites();
+    if (userProfile) {
+      await refreshAllData(userProfile);
+    }
+    setLastCloudSyncAt(new Date().toISOString());
   };
 
   const handleRefreshAccountStatus = async () => {
@@ -652,6 +1317,11 @@ function AppContent() {
   };
 
   const handleSignOut = async () => {
+    const uid = userProfile?.uid;
+    activeSessionPinRef.current = null;
+    setPinOverlayMode(null);
+    setMfaGateRequired(false);
+
     const resetAllState = () => {
       setPendingBootstrapEmail(null);
       setUsersNotice(null);
@@ -669,10 +1339,17 @@ function AppContent() {
       setLedgerEntries([]);
       setFinancialSettings(createDefaultFinancialSettings());
       setAuditLogs([]);
+      setOfflineDrafts([]);
       navigatePath('/', true);
     };
     if (isLocalModeRef.current) {
       clearLocalSessionUid();
+      resetAllState();
+      return;
+    }
+    if (supabaseEnabled) {
+      if (uid) clearPinCacheForUser(uid);
+      await signOutSupabase().catch(() => {});
       resetAllState();
       return;
     }
@@ -686,6 +1363,34 @@ function AppContent() {
       const forceLocal =
         Boolean(payload.useLocalOnly) ||
         (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+      if (!forceLocal && supabaseEnabled) {
+        const profile = await bootstrapCompanyViaEdgeFunction({
+          companyName: payload.companyName,
+          companyEmail: payload.companyEmail ?? '',
+          phone: payload.phone ?? '',
+          address: payload.address ?? '',
+          adminDisplayName: payload.adminDisplayName,
+          adminEmail: payload.adminEmail,
+          adminPassword: payload.adminPassword,
+          preferredLanguage: payload.preferredLanguage,
+        });
+        setIsLocalMode(false);
+        setPendingBootstrapEmail(null);
+        setUserProfile(profile);
+        setOrgConfigured(true);
+        setActiveView('dashboard');
+        navigatePath('/', true);
+        if (roleRequiresMfa(profile.role)) {
+          const mfa = await getSupabaseMfaState().catch(() => null);
+          if (!mfa || mfa.currentLevel !== 'aal2') {
+            setMfaGateRequired(true);
+            return;
+          }
+        }
+        await refreshSupabaseData(profile);
+        return;
+      }
 
       if (!forceLocal) {
         try {
@@ -755,6 +1460,11 @@ function AppContent() {
       });
       return;
     }
+    if (supabaseEnabled) {
+      await registerProductSupabase(payload);
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     await registerProductAtomic(userProfile, payload, existingSerialSet);
     await refreshAllData(userProfile);
   };
@@ -806,6 +1516,11 @@ function AppContent() {
       });
       return;
     }
+    if (supabaseEnabled) {
+      await updateProductSupabase(userProfile.role, product, updates);
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     await updateProductDetails(userProfile, product, updates);
     await refreshAllData(userProfile);
   };
@@ -819,18 +1534,24 @@ function AppContent() {
       });
       return;
     }
+    if (supabaseEnabled) {
+      await executeStockMovementSupabase(payload);
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     await executeStockMovementAtomic(userProfile, payload, existingSerialSet);
     await refreshAllData(userProfile);
   };
 
-  const handleCreateEmployee = async (payload: CreateEmployeePayload) => {
+  const handleCreateEmployee = async (payload: ExtendedCreateEmployeePayload) => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
       const base = localWorkspaceRef.current ?? (await loadLocalWorkspace());
       if (!base) throw new Error('LOCAL_WORKSPACE_MISSING');
       const created = await applyLocalCreateEmployee(base, userProfile, payload);
-      await saveLocalWorkspace(created.workspace);
-      applyLocalWorkspaceToState(created.workspace, userProfile);
+      const nextWs = markWorkspacePendingPush(created.workspace);
+      await saveLocalWorkspace(nextWs);
+      applyLocalWorkspaceToState(nextWs, userProfile);
       if (payload.setupMode === 'email_setup' && created.temporaryPassword) {
         setUsersNotice(
           `${t(language, 'localResetTempPasswordNotice')} ${created.temporaryPassword} (${payload.email.trim().toLowerCase()})`,
@@ -838,6 +1559,26 @@ function AppContent() {
       } else {
         setUsersNotice(t(language, 'empCreatedSuccess'));
       }
+      return;
+    }
+    if (supabaseEnabled) {
+      const created = await createStaffViaEdgeFunction({
+        displayName: payload.displayName,
+        email: payload.email || undefined,
+        phone: payload.phone,
+        role: payload.role,
+        department: payload.department,
+        setupMode: payload.setupMode,
+        initialPassword: payload.initialPassword,
+      });
+      if (created.temporaryPassword) {
+        setUsersNotice(
+          `${t(language, 'localResetTempPasswordNotice')} ${created.temporaryPassword} (${payload.email || payload.phone})`,
+        );
+      } else {
+        setUsersNotice(t(language, 'empCreatedSuccess'));
+      }
+      await refreshSupabaseData(userProfile);
       return;
     }
     await createEmployeeAccountAtomic(userProfile, payload);
@@ -875,6 +1616,16 @@ function AppContent() {
       );
       return;
     }
+    if (supabaseEnabled) {
+      await updateStaffRoleStatusViaEdgeFunction({
+        targetUid: targetUser.uid,
+        role,
+        department,
+        isActive,
+      });
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     await updateEmployeeRoleAndStatus(userProfile, targetUser, role, department, isActive);
     await refreshAllData(userProfile);
   };
@@ -885,9 +1636,15 @@ function AppContent() {
       const base = localWorkspaceRef.current ?? (await loadLocalWorkspace());
       if (!base) throw new Error('LOCAL_WORKSPACE_MISSING');
       const res = await applyLocalResetEmployeeAccess(base, userProfile, targetUser);
-      await saveLocalWorkspace(res.workspace);
-      applyLocalWorkspaceToState(res.workspace, userProfile);
+      const nextWs = markWorkspacePendingPush(res.workspace);
+      await saveLocalWorkspace(nextWs);
+      applyLocalWorkspaceToState(nextWs, userProfile);
       return res.temporaryPassword;
+    }
+    if (supabaseEnabled) {
+      const tempPw = await resetStaffPasswordViaEdgeFunction(targetUser.uid);
+      await refreshSupabaseData(userProfile);
+      return tempPw;
     }
     await resetEmployeeAccess(userProfile, targetUser);
     await refreshAllData(userProfile);
@@ -898,7 +1655,9 @@ function AppContent() {
     if (isLocalModeRef.current) {
       const base = localWorkspaceRef.current ?? (await loadLocalWorkspace());
       if (!base) throw new Error('LOCAL_WORKSPACE_MISSING');
-      const nextWs = await applyLocalPasswordChange(base, userProfile, newPassword);
+      const nextWs = markWorkspacePendingPush(
+        await applyLocalPasswordChange(base, userProfile, newPassword),
+      );
       await saveLocalWorkspace(nextWs);
       const updatedUser =
         nextWs.users.find((u) => u.uid === userProfile.uid) ?? {
@@ -906,6 +1665,12 @@ function AppContent() {
           mustChangePassword: false,
         };
       applyLocalWorkspaceToState(nextWs, updatedUser);
+      return;
+    }
+    if (supabaseEnabled) {
+      await completeSupabasePasswordChange(userProfile.uid, newPassword);
+      setUserProfile((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+      await refreshSupabaseData(userProfile);
       return;
     }
     await completePasswordChange(userProfile, newPassword);
@@ -930,17 +1695,18 @@ function AppContent() {
   const handleImportLocalBackup = async (rawJson: string): Promise<boolean> => {
     const parsed = parseLocalWorkspaceBackup(rawJson);
     if (!parsed) return false;
-    await saveLocalWorkspace(parsed);
+    const flagged = markWorkspacePendingPush(parsed);
+    await saveLocalWorkspace(flagged);
     const matchedUser =
-      parsed.users.find(
+      flagged.users.find(
         (u) => u.uid === userProfile?.uid || u.email.toLowerCase() === userProfile?.email.toLowerCase(),
       ) ??
-      parsed.users[0] ??
+      flagged.users[0] ??
       userProfile;
     if (matchedUser) {
       writeLocalSessionUid(matchedUser.uid, true);
     }
-    applyLocalWorkspaceToState(parsed, matchedUser ?? null);
+    applyLocalWorkspaceToState(flagged, matchedUser ?? null);
     return true;
   };
 
@@ -957,6 +1723,11 @@ function AppContent() {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
       await persistLocalWorkspaceMutation((ws) => applyLocalCreateSupplier(ws, userProfile, input));
+      return;
+    }
+    if (supabaseEnabled) {
+      await createSupplierSupabase(input);
+      await refreshSupabaseData(userProfile);
       return;
     }
     await createSupplierAtomic(userProfile, input);
@@ -979,6 +1750,11 @@ function AppContent() {
       await persistLocalWorkspaceMutation((ws) => applyLocalCreateImportOrder(ws, userProfile, input));
       return;
     }
+    if (supabaseEnabled) {
+      await createImportOrderSupabase(input);
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     const sup = suppliers.find((s) => s.id === input.supplierId);
     if (!sup) throw new Error('SUPPLIER_NOT_FOUND');
     await createImportOrderAtomic(userProfile, sup, products, importOrders.length, input);
@@ -996,6 +1772,11 @@ function AppContent() {
       );
       return;
     }
+    if (supabaseEnabled) {
+      await advanceImportOrderStatusSupabase(orderId, nextStatus);
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     const order = importOrders.find((o) => o.id === orderId);
     if (!order) throw new Error('IMPORT_ORDER_NOT_FOUND');
     await advanceImportOrderStatusAtomic(userProfile, order, nextStatus);
@@ -1011,6 +1792,11 @@ function AppContent() {
       await persistLocalWorkspaceMutation((ws) =>
         applyLocalReceiveImportOrder(ws, userProfile, orderId, serialsByProductId),
       );
+      return;
+    }
+    if (supabaseEnabled) {
+      await receiveImportOrderSupabase(orderId, serialsByProductId);
+      await refreshSupabaseData(userProfile);
       return;
     }
     const order = importOrders.find((o) => o.id === orderId);
@@ -1038,6 +1824,16 @@ function AppContent() {
       );
       return;
     }
+    if (supabaseEnabled) {
+      await recordImportPaymentSupabase({
+        poId: orderId,
+        amountEtb,
+        account,
+        reference,
+      });
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     const order = importOrders.find((o) => o.id === orderId);
     if (!order) throw new Error('IMPORT_ORDER_NOT_FOUND');
     const sup = suppliers.find((s) => s.id === order.supplierId);
@@ -1045,7 +1841,7 @@ function AppContent() {
     await refreshAllData(userProfile);
   };
 
-  // Phase 3 Handlers: Customers, Sales & Seller Attribution
+  // Phase 2 & 3 Handlers: Customers, Sales, Server Finalization, Credit Notes & Offline Draft Queue
   const handleCreateCustomer = async (input: {
     name: string;
     customerType: CustomerType;
@@ -1053,15 +1849,22 @@ function AppContent() {
     phone: string;
     email: string;
     address: string;
+    creditLimitEtb?: number;
   }): Promise<Customer | void> => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
       const base = localWorkspaceRef.current ?? (await loadLocalWorkspace());
       if (!base) throw new Error('LOCAL_WORKSPACE_MISSING');
       const res = applyLocalCreateCustomer(base, userProfile, input);
-      await saveLocalWorkspace(res.workspace);
-      applyLocalWorkspaceToState(res.workspace, userProfile);
+      const nextWs = markWorkspacePendingPush(res.workspace);
+      await saveLocalWorkspace(nextWs);
+      applyLocalWorkspaceToState(nextWs, userProfile);
       return res.customer;
+    }
+    if (supabaseEnabled) {
+      await createCustomerSupabase(input);
+      await refreshSupabaseData(userProfile);
+      return;
     }
     await createCustomerAtomic(userProfile, input);
     await refreshAllData(userProfile);
@@ -1072,6 +1875,7 @@ function AppContent() {
     customerId: string;
     soldByUid?: string;
     applyTax: boolean;
+    discountPercent?: number;
     initialPaidEtb: number;
     paymentAccount: FinancialAccount;
     notes?: string;
@@ -1089,6 +1893,27 @@ function AppContent() {
       );
       return;
     }
+    if (supabaseEnabled) {
+      const draft = await saveSaleDraftSupabase({
+        docType: input.docType,
+        customerId: input.customerId,
+        soldByUid: input.soldByUid,
+        applyTax: input.applyTax,
+        discountPercent: input.discountPercent ?? 0,
+        notes: input.notes,
+        reserveSerials: input.docType === 'Quotation',
+        items: input.items,
+      });
+      if (input.docType === 'Invoice') {
+        await finalizeInvoiceSupabase({
+          draftId: draft.id,
+          initialPaidEtb: input.initialPaidEtb,
+          paymentAccount: input.paymentAccount,
+        });
+      }
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     await createSaleAtomic(
       userProfile,
       usersDir,
@@ -1100,6 +1925,127 @@ function AppContent() {
       input,
     );
     await refreshAllData(userProfile);
+  };
+
+  const handleSaveServerDraft = async (input: {
+    docType: SaleDocType;
+    customerId: string;
+    soldByUid?: string;
+    applyTax: boolean;
+    discountPercent?: number;
+    notes?: string;
+    reserveSerials?: boolean;
+    items: Array<{
+      productId: string;
+      quantity: number;
+      unitPriceEtb: number;
+      serialNumbers: string[];
+    }>;
+  }) => {
+    if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return;
+    await saveSaleDraftSupabase(input);
+    await refreshSupabaseData(userProfile);
+  };
+
+  const handleFinalizeDraft = async (
+    draftId: string,
+    initialPaidEtb: number,
+    account: FinancialAccount,
+    reference?: string,
+  ) => {
+    if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return;
+    await finalizeInvoiceSupabase({
+      draftId,
+      initialPaidEtb,
+      paymentAccount: account,
+      reference,
+    });
+    await refreshSupabaseData(userProfile);
+  };
+
+  const handleApproveDiscount = async (saleId: string) => {
+    if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return;
+    await approveSaleDiscountSupabase(saleId);
+    await refreshSupabaseData(userProfile);
+  };
+
+  const handleIssueCreditNote = async (
+    saleId: string,
+    reason: string,
+    refundAccount: FinancialAccount,
+    restock: boolean,
+  ) => {
+    if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return;
+    await issueCreditNoteSupabase({
+      saleId,
+      reason,
+      refundAccount,
+      restock,
+    });
+    await refreshSupabaseData(userProfile);
+  };
+
+  const handleExpireStaleReservations = async (): Promise<number> => {
+    if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return 0;
+    const count = await expireStaleReservationsSupabase();
+    await refreshSupabaseData(userProfile);
+    return count;
+  };
+
+  const handleSaveOfflineDraft = async (
+    draftInput: Omit<OfflineSaleDraft, 'id' | 'createdAt' | 'updatedAt'>,
+  ) => {
+    if (!userProfile) return;
+    const nowIso = new Date().toISOString();
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `draft-${Date.now()}`;
+    const next = await enqueueOfflineDraft(
+      userProfile.uid,
+      { ...draftInput, id, createdAt: nowIso, updatedAt: nowIso },
+      activeSessionPinRef.current ?? undefined,
+    );
+    setOfflineDrafts(next);
+  };
+
+  const handleUploadOfflineDrafts = async () => {
+    if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return;
+    for (const draft of offlineDrafts) {
+      await saveSaleDraftSupabase({
+        docType: draft.docType,
+        customerId: draft.customerId,
+        soldByUid: draft.soldByUid,
+        applyTax: draft.applyTax,
+        discountPercent: draft.discountPercent,
+        notes: draft.notes,
+        reserveSerials: draft.docType === 'Quotation',
+        idempotencyKey: draft.id,
+        items: draft.items.map((it) => ({
+          productId: it.productId,
+          quantity: it.quantity,
+          unitPriceEtb: it.unitPriceEtb,
+          serialNumbers: it.serialNumbers,
+        })),
+      });
+      const remaining = await removeOfflineDraft(
+        userProfile.uid,
+        draft.id,
+        activeSessionPinRef.current ?? undefined,
+      );
+      setOfflineDrafts(remaining);
+    }
+    await refreshSupabaseData(userProfile);
+  };
+
+  const handleDiscardOfflineDraft = async (draftId: string) => {
+    if (!userProfile) return;
+    const next = await removeOfflineDraft(
+      userProfile.uid,
+      draftId,
+      activeSessionPinRef.current ?? undefined,
+    );
+    setOfflineDrafts(next);
   };
 
   const handleConvertQuotation = async (
@@ -1115,6 +2061,31 @@ function AppContent() {
     }
     const qt = sales.find((s) => s.id === quotationId && s.docType === 'Quotation');
     if (!qt) throw new Error('QUOTATION_NOT_FOUND');
+    if (supabaseEnabled) {
+      await saveSaleDraftSupabase({
+        draftId: qt.id,
+        docType: 'Quotation',
+        customerId: qt.customerId,
+        soldByUid: qt.soldByUid,
+        applyTax: qt.taxRatePercent > 0,
+        discountPercent: qt.discountPercent ?? 0,
+        notes: qt.notes,
+        reserveSerials: false,
+        items: qt.items.map((it) => ({
+          productId: it.productId,
+          quantity: it.quantity,
+          unitPriceEtb: it.unitPriceEtb,
+          serialNumbers: serialsByProductId[it.productId] ?? it.serialNumbers ?? [],
+        })),
+      });
+      await finalizeInvoiceSupabase({
+        draftId: qt.id,
+        initialPaidEtb: 0,
+        paymentAccount: qt.paymentAccount || 'Bank',
+      });
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     await convertQuotationToInvoiceAtomic(
       userProfile,
       qt,
@@ -1139,6 +2110,16 @@ function AppContent() {
       );
       return;
     }
+    if (supabaseEnabled) {
+      await recordSalePaymentSupabase({
+        saleId,
+        amountEtb,
+        account,
+        reference,
+      });
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     const sale = sales.find((s) => s.id === saleId && s.docType === 'Invoice');
     if (!sale) throw new Error('INVOICE_NOT_FOUND');
     const cust = customers.find((c) => c.id === sale.customerId);
@@ -1146,7 +2127,7 @@ function AppContent() {
     await refreshAllData(userProfile);
   };
 
-  // Phase 4 Handlers: Operating Expenses & Tax Settings
+  // Phase 4 Handlers: Operating Expenses & Tax / Period Lock Settings
   const handleCreateExpense = async (input: {
     category: ExpenseCategory;
     description: string;
@@ -1161,16 +2142,35 @@ function AppContent() {
       await persistLocalWorkspaceMutation((ws) => applyLocalCreateExpense(ws, userProfile, input));
       return;
     }
+    if (supabaseEnabled) {
+      await createExpenseSupabase(input);
+      await refreshSupabaseData(userProfile);
+      return;
+    }
     await createExpenseAtomic(userProfile, input);
     await refreshAllData(userProfile);
   };
 
-  const handleUpdateFinancialSettings = async (vatRatePercent: number) => {
+  const handleUpdateFinancialSettings = async (
+    vatRatePercent: number,
+    periodLockBefore?: string | null,
+    clearPeriodLock?: boolean,
+  ) => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
       await persistLocalWorkspaceMutation((ws) =>
         applyLocalUpdateFinancialSettings(ws, userProfile, vatRatePercent),
       );
+      return;
+    }
+    if (supabaseEnabled) {
+      const updated = await updateFinancialSettingsSupabase({
+        vatRatePercent,
+        periodLockBefore,
+        clearPeriodLock,
+      });
+      setFinancialSettings(updated);
+      await refreshSupabaseData(userProfile);
       return;
     }
     const updated = await updateFinancialSettingsAtomic(userProfile, vatRatePercent);
@@ -1198,6 +2198,90 @@ function AppContent() {
     pathname,
   });
 
+  const handleLockOrSetupPin = () => {
+    if (!userProfile) return;
+    if (pinEnabled) {
+      setPinOverlayMode('unlock');
+      if (supabaseEnabled && !isLocalModeRef.current) {
+        void logSupabaseSecurityEvent(
+          'PIN_LOCK_ACTIVATED',
+          'session',
+          userProfile.uid,
+          'User manually locked workspace with App PIN',
+        ).catch(() => {});
+      }
+    } else {
+      setPinOverlayMode('setup');
+    }
+  };
+
+  const handleSaveNewPin = async (pin: string) => {
+    if (!userProfile) return;
+    activeSessionPinRef.current = pin;
+    await savePinEncryptedCache(userProfile.uid, pin, {
+      profile: userProfile,
+      company: companyProfile,
+      products,
+      serialUnits,
+      movements,
+      usersDir,
+      suppliers,
+      importOrders,
+      customers,
+      sales,
+      expenses,
+      ledgerEntries,
+      financialSettings,
+      auditLogs,
+      updatedAt: new Date().toISOString(),
+    });
+    if (offlineDrafts.length > 0) {
+      await saveOfflineDrafts(userProfile.uid, offlineDrafts, pin).catch(() => {});
+    }
+    setPinEnabled(true);
+    setPinOverlayMode(null);
+  };
+
+  const handleUnlockWithPin = async (pin: string) => {
+    if (!userProfile) return { ok: false };
+    const result = await unlockPinEncryptedCache(userProfile.uid, pin);
+    if (result.ok) {
+      activeSessionPinRef.current = pin;
+      const queued = await loadOfflineDrafts(userProfile.uid, pin).catch(() => []);
+      setOfflineDrafts(queued);
+      if (typeof navigator !== 'undefined' && navigator.onLine === false && result.data) {
+        setCompanyProfile(result.data.company);
+        setProducts(result.data.products);
+        setSerialUnits(result.data.serialUnits);
+        setMovements(result.data.movements);
+        setUsersDir(result.data.usersDir);
+        setSuppliers(result.data.suppliers ?? []);
+        setImportOrders(result.data.importOrders ?? []);
+        setCustomers(result.data.customers);
+        setSales(result.data.sales);
+        setExpenses(result.data.expenses ?? []);
+        setLedgerEntries(result.data.ledgerEntries ?? []);
+        setFinancialSettings(result.data.financialSettings);
+        setAuditLogs(result.data.auditLogs);
+      }
+      setPinOverlayMode(null);
+      return { ok: true };
+    }
+    if (result.wiped) {
+      if (supabaseEnabled && !isLocalModeRef.current) {
+        await logSupabaseSecurityEvent(
+          'PIN_LOCKOUT_WIPE',
+          'session',
+          userProfile.uid,
+          'Wiped local encrypted cache after 5 failed PIN attempts',
+        ).catch(() => {});
+      }
+      await handleSignOut();
+      return { ok: false, wiped: true, remainingAttempts: 0 };
+    }
+    return { ok: false, wiped: false, remainingAttempts: result.remainingAttempts };
+  };
+
   if (entryRoute === 'setup' && !orgConfigured) {
     return (
       <>
@@ -1206,6 +2290,7 @@ function AppContent() {
           onToggleLanguage={handleToggleLanguage}
           onCompleteSetup={handleCompleteInitialSetup}
           onGoToLogin={() => navigatePath('/login')}
+          supabaseConfigured={supabaseEnabled}
         />
         <OfflineIndicator language={language} />
       </>
@@ -1237,12 +2322,21 @@ function AppContent() {
           language={language}
           onToggleLanguage={handleToggleLanguage}
           onSignIn={handleSignIn}
+          onSignUp={isLocalMode || !supabaseEnabled ? handleSignUp : undefined}
           onSendPasswordReset={handleSendPasswordReset}
           signingIn={signingIn}
           authError={authErrorKey ? t(language, authErrorKey) : null}
           onClearError={() => setAuthErrorKey(null)}
+          isLocalMode={isLocalMode}
+          hasLocalWorkspace={hasLocalWorkspace}
+          orgConfigured={Boolean(orgConfigured)}
+          supabaseConfigured={supabaseEnabled}
+          loginCooldownSec={loginCooldownSec}
+          onSwitchToCloudSignIn={handleSwitchToCloudSignIn}
+          onSwitchToLocalMode={handleSwitchToLocalMode}
+          onGoToSetup={() => navigatePath('/setup')}
         />
-        <OfflineIndicator language={language} />
+        <OfflineIndicator language={language} isLocalMode={isLocalMode} />
       </>
     );
   }
@@ -1254,9 +2348,28 @@ function AppContent() {
           language={language}
           company={companyProfile}
           onToggleLanguage={handleToggleLanguage}
-          variant="deactivated"
+          variant={userProfile.department === 'Pending Approval' ? 'pending_approval' : 'deactivated'}
           email={userProfile.email}
           onRefreshStatus={handleRefreshAccountStatus}
+          onSignOut={handleSignOut}
+        />
+        <OfflineIndicator language={language} isLocalMode={isLocalMode} />
+      </>
+    );
+  }
+
+  if (supabaseEnabled && !isLocalMode && mfaGateRequired) {
+    return (
+      <>
+        <MfaGateScreen
+          language={language}
+          company={companyProfile}
+          user={userProfile}
+          onToggleLanguage={handleToggleLanguage}
+          onMfaVerified={async () => {
+            setMfaGateRequired(false);
+            await refreshSupabaseData(userProfile);
+          }}
           onSignOut={handleSignOut}
         />
         <OfflineIndicator language={language} />
@@ -1275,10 +2388,14 @@ function AppContent() {
         canManageCompany={permissions.canManageCompany}
         onOpenCompanySettings={() => setCompanyModalOpen(true)}
         onOpenChangePassword={() => setChangePasswordOpen(true)}
+        onLockOrSetupPin={handleLockOrSetupPin}
+        pinEnabled={pinEnabled}
         onSignOut={handleSignOut}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         isLocalMode={isLocalMode}
+        pendingOfflineSyncCount={pendingOfflineSyncCount}
+        onOpenCloudSync={() => setSyncModalOpen(true)}
         permissions={permissions}
       />
 
@@ -1289,6 +2406,12 @@ function AppContent() {
           company={companyProfile}
           onToggleLanguage={handleToggleLanguage}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          isLocalMode={isLocalMode}
+          hasPendingCloudWrites={hasPendingCloudWrites}
+          pendingOfflineSyncCount={pendingOfflineSyncCount}
+          onOpenCloudSync={() => setSyncModalOpen(true)}
+          pinEnabled={pinEnabled}
+          onLockOrSetupPin={handleLockOrSetupPin}
         />
 
         {!isLocalMode && !connectionOk && (
@@ -1324,6 +2447,9 @@ function AppContent() {
                   canViewImports={permissions.canViewImports}
                   canViewSales={permissions.canViewSales}
                   canViewFinance={permissions.canViewFinance}
+                  isSuperAdmin={userProfile.role === UserRole.SUPER_ADMIN}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
+                  lastBackupAt={financialSettings.lastBackupAt}
                   seeding={seeding}
                   onSeedCatalog={handleSeedCatalog}
                   onOpenRegisterProduct={() => {
@@ -1360,6 +2486,13 @@ function AppContent() {
                   serialUnits={serialUnits}
                   movements={movements}
                   canViewPurchaseCosts={permissions.canViewPurchaseCosts}
+                  onExpireStaleReservations={
+                    supabaseEnabled &&
+                    !isLocalMode &&
+                    (permissions.canReserveStock || permissions.canAdjustStock || permissions.canRegisterSales)
+                      ? handleExpireStaleReservations
+                      : undefined
+                  }
                 />
               )}
 
@@ -1392,6 +2525,9 @@ function AppContent() {
                   onOpenCreateEmployee={() => setCreateEmployeeOpen(true)}
                   onUpdateUserRole={handleUpdateUserRole}
                   onResetEmployeeAccess={handleResetEmployeeAccess}
+                  onVerifyAuditChain={
+                    supabaseEnabled && !isLocalMode ? verifySupabaseAuditChain : undefined
+                  }
                   externalNotice={usersNotice}
                   onClearExternalNotice={() => setUsersNotice(null)}
                 />
@@ -1424,10 +2560,20 @@ function AppContent() {
                   sales={sales}
                   financialSettings={financialSettings}
                   permissions={permissions}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
+                  isOnline={isOnline}
+                  offlineDrafts={offlineDrafts}
                   onCreateCustomer={handleCreateCustomer}
                   onCreateSale={handleCreateSale}
                   onConvertQuotation={handleConvertQuotation}
                   onRecordPayment={handleRecordSalePayment}
+                  onSaveServerDraft={handleSaveServerDraft}
+                  onFinalizeDraft={handleFinalizeDraft}
+                  onApproveDiscount={handleApproveDiscount}
+                  onIssueCreditNote={handleIssueCreditNote}
+                  onSaveOfflineDraft={handleSaveOfflineDraft}
+                  onUploadOfflineDrafts={handleUploadOfflineDrafts}
+                  onDiscardOfflineDraft={handleDiscardOfflineDraft}
                 />
               )}
 
@@ -1444,6 +2590,25 @@ function AppContent() {
                   onCreateExpense={handleCreateExpense}
                   onUpdateFinancialSettings={handleUpdateFinancialSettings}
                 />
+              )}
+
+              {activeView === 'admin_backup' && (
+                userProfile.role === UserRole.SUPER_ADMIN && supabaseEnabled && !isLocalMode ? (
+                  <AdminBackupRestoreView
+                    language={language}
+                    financialSettings={financialSettings}
+                    onDataMutated={() => refreshSupabaseData(userProfile)}
+                  />
+                ) : (
+                  <div className="bg-white border border-neutral-200 rounded-xl p-8">
+                    <h1 className="font-display text-xl font-bold text-[#0B0C0E]">
+                      {t(language, 'adminBackupTitle')}
+                    </h1>
+                    <p className="text-sm text-neutral-600 mt-2">
+                      {t(language, 'permissionDeniedNote')}
+                    </p>
+                  </div>
+                )
               )}
             </>
           )}
@@ -1513,6 +2678,33 @@ function AppContent() {
           company={companyProfile}
           onClose={() => setCompanyModalOpen(false)}
           onSave={handleSaveCompanyProfile}
+        />
+      )}
+
+      {syncModalOpen && (
+        <CloudSyncModal
+          language={language}
+          isLocalMode={isLocalMode}
+          hasPendingCloudWrites={hasPendingCloudWrites}
+          currentUser={userProfile}
+          localWorkspace={localWorkspaceRef.current}
+          lastCloudSyncAt={lastCloudSyncAt}
+          onClose={() => setSyncModalOpen(false)}
+          onPushOfflineToCloud={handlePushOfflineToCloud}
+          onSwitchToCloudSignIn={handleSwitchToCloudSignIn}
+          onRefreshCloudNow={handleRefreshCloudNow}
+        />
+      )}
+
+      {pinOverlayMode && (
+        <PinLockOverlay
+          mode={pinOverlayMode}
+          language={language}
+          user={userProfile}
+          onUnlockWithPin={handleUnlockWithPin}
+          onSaveNewPin={handleSaveNewPin}
+          onCancelSetup={() => setPinOverlayMode(null)}
+          onSignOut={handleSignOut}
         />
       )}
     </div>

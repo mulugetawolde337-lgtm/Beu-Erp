@@ -18,6 +18,7 @@ import {
   validateEmailFormat,
   validatePasswordStrength,
 } from '../utils/authSecurity';
+import { mapSupabaseAuthError } from '../utils/supabaseAuthSecurity';
 import { CompleteFirstTimeSetupPayload } from '../services/erpFirestore';
 import { BrandLogo } from './BrandLogo';
 
@@ -26,6 +27,7 @@ interface FirstTimeSetupWizardProps {
   onToggleLanguage: () => void;
   onCompleteSetup: (payload: CompleteFirstTimeSetupPayload) => Promise<void>;
   onGoToLogin: () => void;
+  supabaseConfigured?: boolean;
 }
 
 export function FirstTimeSetupWizard({
@@ -33,6 +35,7 @@ export function FirstTimeSetupWizard({
   onToggleLanguage,
   onCompleteSetup,
   onGoToLogin,
+  supabaseConfigured = false,
 }: FirstTimeSetupWizardProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
@@ -52,10 +55,8 @@ export function FirstTimeSetupWizard({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [step2ErrorKey, setStep2ErrorKey] = useState<TranslationKey | null>(null);
 
-  // Step 3: Finish
-  const [useLocalOnly, setUseLocalOnly] = useState(
-    () => typeof navigator !== 'undefined' && navigator.onLine === false,
-  );
+  // Step 3: Finish (server-authoritative Supabase when configured, else offline fallback)
+  const [useLocalOnly, setUseLocalOnly] = useState(!supabaseConfigured);
   const [saving, setSaving] = useState(false);
   const [step3Error, setStep3Error] = useState<string | null>(null);
 
@@ -116,7 +117,8 @@ export function FirstTimeSetupWizard({
         useLocalOnly,
       });
     } catch (err) {
-      const mappedKey = mapFirebaseAuthErrorCode(err);
+      const fbKey = mapFirebaseAuthErrorCode(err);
+      const mappedKey = fbKey !== 'errAuthGeneric' ? fbKey : mapSupabaseAuthError(err);
       setStep3Error(t(language, mappedKey));
     } finally {
       setSaving(false);
@@ -130,9 +132,21 @@ export function FirstTimeSetupWizard({
   ];
 
   return (
-    <div className="min-h-screen bg-[#0B0C0E] text-white flex flex-col">
+    <div className="relative min-h-screen bg-[#0B0C0E] text-white flex flex-col overflow-hidden">
+      <img
+        src="/src/assets/images/logistics_depot_backdrop_1797327223709.jpg"
+        alt=""
+        aria-hidden="true"
+        referrerPolicy="no-referrer"
+        className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-b from-[#0B0C0E]/85 via-[#0B0C0E]/78 to-[#0B0C0E]/92 backdrop-blur-[2px] pointer-events-none"
+      />
+
       {/* Header */}
-      <header className="h-16 px-5 sm:px-8 border-b border-white/10 flex items-center justify-between gap-4 shrink-0">
+      <header className="relative z-10 h-16 px-5 sm:px-8 border-b border-white/10 bg-[#0B0C0E]/50 backdrop-blur-sm flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <BrandLogo size="header" surface="dark" />
         </div>
@@ -158,7 +172,7 @@ export function FirstTimeSetupWizard({
       </header>
 
       {/* Main Wizard Container */}
-      <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-10">
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-10">
         <div className="w-full max-w-xl bg-white text-[#0B0C0E] rounded-2xl border border-neutral-200 shadow-2xl overflow-hidden">
           {/* Wizard Header and 3 Step Indicator */}
           <div className="px-7 pt-7 pb-5 border-b border-neutral-200 bg-[#F9FAFB]">
@@ -531,23 +545,25 @@ export function FirstTimeSetupWizard({
                   </div>
                 </div>
 
-                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-neutral-200 bg-[#F9FAFB] cursor-pointer">
-                  <input
-                    id="setup-offline-local"
-                    type="checkbox"
-                    checked={useLocalOnly}
-                    onChange={(e) => setUseLocalOnly(e.target.checked)}
-                    className="w-4 h-4 mt-0.5 accent-[#0B0C0E] rounded shrink-0"
-                  />
-                  <span className="text-xs leading-relaxed">
-                    <span className="font-semibold text-[#0B0C0E] block">
-                      {t(language, 'setupOfflineToggleLabel')}
+                {!supabaseConfigured && (
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-neutral-200 bg-[#F9FAFB] cursor-pointer">
+                    <input
+                      id="setup-offline-local"
+                      type="checkbox"
+                      checked={useLocalOnly}
+                      onChange={(e) => setUseLocalOnly(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 accent-[#0B0C0E] rounded shrink-0"
+                    />
+                    <span className="text-xs leading-relaxed">
+                      <span className="font-semibold text-[#0B0C0E] block">
+                        {t(language, 'setupOfflineToggleLabel')}
+                      </span>
+                      <span className="text-neutral-600 block mt-0.5">
+                        {t(language, 'setupOfflineToggleHint')}
+                      </span>
                     </span>
-                    <span className="text-neutral-600 block mt-0.5">
-                      {t(language, 'setupOfflineToggleHint')}
-                    </span>
-                  </span>
-                </label>
+                  </label>
+                )}
 
                 <div className="pt-2 flex items-center justify-between gap-3">
                   <button
@@ -577,9 +593,9 @@ export function FirstTimeSetupWizard({
       </main>
 
       {/* Footer */}
-      <footer className="px-5 sm:px-8 py-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-neutral-400 shrink-0">
+      <footer className="relative z-10 px-5 sm:px-8 py-5 border-t border-white/10 bg-[#0B0C0E]/50 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-neutral-300 shrink-0">
         <p>{t(language, 'setupCompleteOnceNote')}</p>
-        <p className="font-medium text-neutral-300">{t(language, 'developedBy')}</p>
+        <p className="font-medium text-neutral-200">{t(language, 'developedBy')}</p>
       </footer>
     </div>
   );

@@ -31,6 +31,9 @@ interface DashboardViewProps {
   canViewImports?: boolean;
   canViewSales?: boolean;
   canViewFinance?: boolean;
+  isSuperAdmin?: boolean;
+  supabaseMode?: boolean;
+  lastBackupAt?: string;
   seeding: boolean;
   onSeedCatalog: () => void;
   onOpenRegisterProduct: () => void;
@@ -52,6 +55,9 @@ export function DashboardView({
   canViewImports = false,
   canViewSales = false,
   canViewFinance = false,
+  isSuperAdmin = false,
+  supabaseMode = false,
+  lastBackupAt,
   seeding,
   onSeedCatalog,
   onOpenRegisterProduct,
@@ -65,9 +71,53 @@ export function DashboardView({
   const maxCategoryValue = Math.max(1, ...metrics.categoryBreakdown.map((c) => c.valueEtb));
   const recentMovements = movements.slice(0, 6);
 
+  const backupAgeMs = lastBackupAt ? Date.now() - Date.parse(lastBackupAt) : Number.POSITIVE_INFINITY;
+  const daysSinceBackup = Number.isFinite(backupAgeMs)
+    ? Math.max(0, Math.floor(backupAgeMs / 86_400_000))
+    : null;
+  const isBackupOverdue = !lastBackupAt || backupAgeMs > 86_400_000;
+  const backupBanner =
+    supabaseMode && isSuperAdmin ? (
+      <div
+        className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold ${
+          isBackupOverdue
+            ? 'bg-red-50 border-red-300 text-red-800'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <AlertTriangle
+            className={`w-4 h-4 shrink-0 ${
+              isBackupOverdue ? 'text-red-600' : 'text-emerald-600'
+            }`}
+          />
+          <span>
+            {t(language, 'dashboardLastBackupLabel')}:{' '}
+            {daysSinceBackup === null
+              ? t(language, 'dashboardBackupNever')
+              : daysSinceBackup === 0
+                ? t(language, 'dashboardBackupToday')
+                : `${daysSinceBackup} ${t(language, 'dashboardBackupDaysAgo')}`}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('admin_backup')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+            isBackupOverdue
+              ? 'bg-red-600 text-white hover:bg-red-700'
+              : 'bg-[#0B0C0E] text-[#FACC15] hover:bg-neutral-800'
+          }`}
+        >
+          {t(language, 'dashboardOpenBackupBtn')}
+        </button>
+      </div>
+    ) : null;
+
   if (products.length === 0) {
     return (
       <div className="space-y-6">
+        {backupBanner}
         <div>
           <div className="flex items-center gap-2 mb-1">
             {company.isConfigured && company.logoUrl ? (
@@ -137,36 +187,65 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      {/* Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            {company.isConfigured && company.logoUrl ? (
-              <img
-                src={company.logoUrl}
-                alt={company.companyName}
-                className="w-5 h-5 rounded object-contain border border-neutral-200 bg-white shrink-0"
-              />
-            ) : (
-              <Building2 className="w-3.5 h-3.5 text-[#CA8A04] shrink-0" />
-            )}
-            <p className="text-xs font-semibold text-neutral-500">
-              {company.isConfigured ? company.companyName : t(language, 'brandName')}
+      {backupBanner}
+      {/* Visual Hero Header */}
+      <div className="relative rounded-2xl overflow-hidden bg-[#0B0C0E] text-white border border-neutral-800 shadow-sm">
+        <img
+          src="/src/assets/images/dashboard_industrial_bay_bg_1797327225112.jpg"
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-[#0B0C0E]/92 via-[#0B0C0E]/82 to-[#0B0C0E]/60 pointer-events-none"
+        />
+        <div className="relative z-10 px-6 py-6 sm:px-7 sm:py-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 mb-1.5">
+              {company.isConfigured && company.logoUrl ? (
+                <img
+                  src={company.logoUrl}
+                  alt={company.companyName}
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded object-contain border border-white/20 bg-white shrink-0"
+                />
+              ) : (
+                <Building2 className="w-4 h-4 text-[#FACC15] shrink-0" />
+              )}
+              <p className="text-xs font-semibold text-[#FACC15] truncate">
+                {company.isConfigured ? company.companyName : t(language, 'brandName')}
+              </p>
+            </div>
+            <h1 className="font-display text-2xl font-bold text-white tracking-tight">
+              {t(language, 'dashboardTitle')}
+            </h1>
+            <p className="text-sm text-neutral-300 mt-1 max-w-2xl">
+              {t(language, 'dashboardSubtitle')}
             </p>
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0B0C0E]">
-            {t(language, 'dashboardTitle')}
-          </h1>
-          <p className="text-sm text-neutral-600 mt-1">{t(language, 'dashboardSubtitle')}</p>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {canRegisterProduct && (
+              <button
+                type="button"
+                onClick={onOpenRegisterProduct}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <PackagePlus className="w-3.5 h-3.5" />
+                <span>{t(language, 'registerProduct')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('inventory')}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <span>{t(language, 'navInventory')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('inventory')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B0C0E] hover:underline whitespace-nowrap cursor-pointer"
-        >
-          <span>{t(language, 'navInventory')}</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
       </div>
 
       {/* 4-Column KPI Grid */}

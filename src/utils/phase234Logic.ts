@@ -203,7 +203,9 @@ export function computeFinancialSummary(params: {
   customers?: Customer[];
   suppliers?: Supplier[];
 }): FinancialSummary {
-  const invoices = params.sales.filter((s) => s.docType === 'Invoice');
+  const invoices = params.sales.filter(
+    (s) => s.docType === 'Invoice' && (s.status === undefined || s.status === 'finalized'),
+  );
   const quotations = params.sales.filter((s) => s.docType === 'Quotation');
 
   let grossSalesRevenueEtb = 0;

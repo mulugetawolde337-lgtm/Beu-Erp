@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { Building2, Check, CheckCircle2, KeyRound, Shield, UserPlus, X } from 'lucide-react';
+import {
+  Building2,
+  Check,
+  CheckCircle2,
+  KeyRound,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import {
   ALL_USER_ROLES,
   AuditLog,
@@ -11,6 +21,7 @@ import {
 import { t, translateEnumLabel } from '../i18n/translations';
 import { ROLE_PERMISSION_MATRIX, RolePermissions } from '../utils/rbac';
 import { canModifyTargetUser, isInitialAdminAccount } from '../utils/authSecurity';
+import type { AuditChainVerificationResult } from '../services/supabaseAuth';
 
 interface UsersRolesViewProps {
   language: Language;
@@ -28,6 +39,7 @@ interface UsersRolesViewProps {
     isActive: boolean,
   ) => Promise<void>;
   onResetEmployeeAccess: (targetUser: UserProfile) => Promise<string | void>;
+  onVerifyAuditChain?: () => Promise<AuditChainVerificationResult>;
   externalNotice?: string | null;
   onClearExternalNotice?: () => void;
 }
@@ -45,6 +57,7 @@ export function UsersRolesView({
   onOpenCreateEmployee,
   onUpdateUserRole,
   onResetEmployeeAccess,
+  onVerifyAuditChain,
   externalNotice,
   onClearExternalNotice,
 }: UsersRolesViewProps) {
@@ -58,6 +71,22 @@ export function UsersRolesView({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [verifyingChain, setVerifyingChain] = useState(false);
+  const [chainResult, setChainResult] = useState<AuditChainVerificationResult | null>(null);
+
+  const handleVerifyChain = async () => {
+    if (!onVerifyAuditChain) return;
+    setVerifyingChain(true);
+    setErrorNotice(null);
+    try {
+      const res = await onVerifyAuditChain();
+      setChainResult(res);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : t(language, 'errPermissionDenied'));
+    } finally {
+      setVerifyingChain(false);
+    }
+  };
 
   const confirmChange = async () => {
     if (!pendingChange) return;
@@ -424,6 +453,40 @@ export function UsersRolesView({
       {/* Audit Log */}
       {tab === 'audit' && permissions.canViewAuditLogs && (
         <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+          {onVerifyAuditChain && (
+            <div className="px-4 py-3 border-b border-neutral-200 bg-[#F9FAFB] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs">
+                {chainResult ? (
+                  chainResult.isValid ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-900 font-semibold">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>
+                        {t(language, 'auditChainValidBadge')} ({chainResult.totalRows})
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-red-200 bg-red-50 text-red-900 font-semibold">
+                      <ShieldAlert className="w-3.5 h-3.5 text-red-700" />
+                      <span>
+                        {t(language, 'auditChainTamperedBadge')}: {chainResult.detail}
+                      </span>
+                    </span>
+                  )
+                ) : (
+                  <span className="text-neutral-600 font-medium">{t(language, 'tabAudit')}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={verifyingChain}
+                onClick={() => void handleVerifyChain()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 disabled:opacity-60 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#CA8A04]" />
+                <span>{verifyingChain ? t(language, 'auditVerifying') : t(language, 'auditVerifyBtn')}</span>
+              </button>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>

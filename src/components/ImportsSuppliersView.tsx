@@ -22,6 +22,7 @@ import {
 import { t, translateEnumLabel } from '../i18n/translations';
 import { formatEtb, formatInteger } from '../utils/inventoryLogic';
 import { allocateImportLandedCosts, roundEtb } from '../utils/phase234Logic';
+import { formatPhase2Error } from '../services/supabasePhase2';
 import { RolePermissions } from '../utils/rbac';
 
 interface ImportsSuppliersViewProps {
@@ -248,7 +249,7 @@ export function ImportsSuppliersView({
       setSupTerms('LC / Wire Transfer');
       setSupplierModalOpen(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(language, 'errRequiredFields'));
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -283,7 +284,7 @@ export function ImportsSuppliersView({
       });
       setPoModalOpen(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(language, 'errRequiredFields'));
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -307,16 +308,7 @@ export function ImportsSuppliersView({
       setReceiveTarget(null);
       setReceiveSerialInputs({});
     } catch (err) {
-      const code = err instanceof Error ? err.message : '';
-      if (code === 'COUNT_MISMATCH') {
-        setErrorMsg(t(language, 'errSerialCountMismatch'));
-      } else if (code === 'DUPLICATE_IN_INPUT' || code === 'DUPLICATE_IN_SYSTEM') {
-        setErrorMsg(t(language, 'errDuplicateSerials'));
-      } else if (code === 'INVALID_FORMAT') {
-        setErrorMsg(t(language, 'errInvalidSerialFormat'));
-      } else {
-        setErrorMsg(code || t(language, 'errRequiredFields'));
-      }
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -338,7 +330,7 @@ export function ImportsSuppliersView({
       setPayAmount('');
       setPayReference('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(language, 'errRequiredFields'));
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }

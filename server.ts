@@ -92,10 +92,41 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
+
+  // Baseline HTTP security headers (Supabase + Vite compatible)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=()',
+    );
+    const frameDirective = isProduction ? "frame-ancestors 'self';" : '';
+    if (isProduction) {
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https:",
+        "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com",
+        frameDirective,
+      ]
+        .filter(Boolean)
+        .join('; '),
+    );
+    next();
+  });
+
   app.use(express.json({ limit: '64kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'beu-erp-auth-rbac' });
+    res.json({ ok: true, service: 'beu-erp-auth-rbac', backend: 'supabase-phase1' });
   });
 
   // Server attestation endpoint for initial workspace setup

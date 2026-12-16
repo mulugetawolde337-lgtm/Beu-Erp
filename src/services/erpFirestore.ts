@@ -177,6 +177,61 @@ export async function updateUserLanguage(uid: string, preferredLanguage: Languag
   }
 }
 
+export async function requestCloudEmployeeAccess(params: {
+  displayName: string;
+  email: string;
+  password: string;
+  preferredLanguage: Language;
+}): Promise<UserProfile> {
+  const cleanName = params.displayName.trim().slice(0, 120);
+  const cleanEmail = params.email.trim().toLowerCase().slice(0, 200);
+  if (cleanName.length < 2) {
+    throw new Error('INVALID_SIGNUP_NAME');
+  }
+  if (!validateEmailFormat(cleanEmail)) {
+    throw new Error('auth/invalid-email');
+  }
+  if (!validatePasswordStrength(params.password).valid) {
+    throw new Error('WEAK_PASSWORD');
+  }
+
+  const fbUser = await createInitialAdminUser(cleanEmail, params.password, cleanName);
+  try {
+    await setDoc(doc(db, 'users', fbUser.uid), {
+      uid: fbUser.uid,
+      email: cleanEmail,
+      displayName: cleanName,
+      role: UserRole.WAREHOUSE_EMPLOYEE,
+      department: 'Pending Approval',
+      isActive: false,
+      mustChangePassword: false,
+      preferredLanguage: params.preferredLanguage,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const nowIso = new Date().toISOString();
+    return {
+      uid: fbUser.uid,
+      email: cleanEmail,
+      displayName: cleanName,
+      role: UserRole.WAREHOUSE_EMPLOYEE,
+      department: 'Pending Approval',
+      isActive: false,
+      mustChangePassword: false,
+      preferredLanguage: params.preferredLanguage,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (err) {
+    await fbUser.delete().catch(() => logOut().catch(() => {}));
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+      throw new Error('ACCOUNT_NOT_PROVISIONED');
+    }
+    throw err;
+  }
+}
+
 export interface CreateEmployeePayload {
   displayName: string;
   email: string;

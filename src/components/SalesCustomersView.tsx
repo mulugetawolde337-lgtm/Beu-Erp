@@ -1,14 +1,20 @@
 import { useMemo, useState, FormEvent } from 'react';
 import {
+  AlertTriangle,
   Award,
   CheckCircle2,
+  Clock,
   DollarSign,
   Download,
   FileText,
+  Lock,
   Plus,
   Printer,
   Receipt,
+  RotateCcw,
   Search,
+  Trash2,
+  UploadCloud,
   UserCheck,
   UserPlus,
   Users,
@@ -37,6 +43,8 @@ import {
   summarizeSalesBySeller,
 } from '../utils/phase234Logic';
 import { RolePermissions } from '../utils/rbac';
+import { OfflineSaleDraft } from '../utils/offlineDraftQueue';
+import { formatPhase2Error } from '../services/supabasePhase2';
 
 interface SalesCustomersViewProps {
   language: Language;
@@ -49,6 +57,9 @@ interface SalesCustomersViewProps {
   sales: SaleRecord[];
   financialSettings: FinancialSettings;
   permissions: RolePermissions;
+  supabaseMode?: boolean;
+  isOnline?: boolean;
+  offlineDrafts?: OfflineSaleDraft[];
   onCreateCustomer: (input: {
     name: string;
     customerType: CustomerType;
@@ -56,12 +67,14 @@ interface SalesCustomersViewProps {
     phone: string;
     email: string;
     address: string;
+    creditLimitEtb?: number;
   }) => Promise<Customer | void>;
   onCreateSale: (input: {
     docType: SaleDocType;
     customerId: string;
     soldByUid?: string;
     applyTax: boolean;
+    discountPercent?: number;
     initialPaidEtb: number;
     paymentAccount: FinancialAccount;
     notes?: string;
@@ -82,6 +95,39 @@ interface SalesCustomersViewProps {
     account: FinancialAccount,
     reference?: string,
   ) => Promise<void>;
+  onSaveServerDraft?: (input: {
+    docType: SaleDocType;
+    customerId: string;
+    soldByUid?: string;
+    applyTax: boolean;
+    discountPercent?: number;
+    notes?: string;
+    reserveSerials?: boolean;
+    items: Array<{
+      productId: string;
+      quantity: number;
+      unitPriceEtb: number;
+      serialNumbers: string[];
+    }>;
+  }) => Promise<void>;
+  onFinalizeDraft?: (
+    draftId: string,
+    initialPaidEtb: number,
+    account: FinancialAccount,
+    reference?: string,
+  ) => Promise<void>;
+  onApproveDiscount?: (saleId: string) => Promise<void>;
+  onIssueCreditNote?: (
+    saleId: string,
+    reason: string,
+    refundAccount: FinancialAccount,
+    restock: boolean,
+  ) => Promise<void>;
+  onSaveOfflineDraft?: (
+    draft: Omit<OfflineSaleDraft, 'id' | 'createdAt' | 'updatedAt'>,
+  ) => Promise<void>;
+  onUploadOfflineDrafts?: () => Promise<void>;
+  onDiscardOfflineDraft?: (draftId: string) => Promise<void>;
 }
 
 const CUSTOMER_TYPES: CustomerType[] = ['Corporate', 'Government', 'Individual'];
@@ -109,10 +155,20 @@ export function SalesCustomersView({
   sales,
   financialSettings,
   permissions,
+  supabaseMode = false,
+  isOnline = true,
+  offlineDrafts = [],
   onCreateCustomer,
   onCreateSale,
   onConvertQuotation,
   onRecordPayment,
+  onSaveServerDraft,
+  onFinalizeDraft,
+  onApproveDiscount,
+  onIssueCreditNote,
+  onSaveOfflineDraft,
+  onUploadOfflineDrafts,
+  onDiscardOfflineDraft,
 }: SalesCustomersViewProps) {
   const [activeTab, setActiveTab] = useState<'sales' | 'customers' | 'sellers'>('sales');
   const [search, setSearch] = useState('');
@@ -129,6 +185,7 @@ export function SalesCustomersView({
   const [custPhone, setCustPhone] = useState('');
   const [custEmail, setCustEmail] = useState('');
   const [custAddress, setCustAddress] = useState('');
+  const [custCreditLimit, setCustCreditLimit] = useState('0');
 
   // Create Sale / Quotation Modal
   const [saleModalOpen, setSaleModalOpen] = useState(false);
@@ -136,6 +193,7 @@ export function SalesCustomersView({
   const [saleCustomerId, setSaleCustomerId] = useState('');
   const [saleSellerUid, setSaleSellerUid] = useState(currentUser.uid);
   const [saleApplyTax, setSaleApplyTax] = useState(true);
+  const [saleDiscountPercent, setSaleDiscountPercent] = useState('0');
   const [salePaidEtb, setSalePaidEtb] = useState('0');
   const [salePaymentAccount, setSalePaymentAccount] = useState<FinancialAccount>('Bank');
   const [saleNotes, setSaleNotes] = useState('');
@@ -153,6 +211,18 @@ export function SalesCustomersView({
   const [payAccount, setPayAccount] = useState<FinancialAccount>('Bank');
   const [payReference, setPayReference] = useState('');
 
+  // Finalize Server Draft Modal
+  const [finalizeTarget, setFinalizeTarget] = useState<SaleRecord | null>(null);
+  const [finalizePaid, setFinalizePaid] = useState('0');
+  const [finalizeAccount, setFinalizeAccount] = useState<FinancialAccount>('Bank');
+  const [finalizeRef, setFinalizeRef] = useState('');
+
+  // Issue Credit Note Modal
+  const [creditNoteTarget, setCreditNoteTarget] = useState<SaleRecord | null>(null);
+  const [cnReason, setCnReason] = useState('');
+  const [cnAccount, setCnAccount] = useState<FinancialAccount>('Bank');
+  const [cnRestock, setCnRestock] = useState(true);
+
   // Printable Document Modal
   const [inspectSale, setInspectSale] = useState<SaleRecord | null>(null);
 
@@ -161,11 +231,25 @@ export function SalesCustomersView({
     [users],
   );
 
-  const sellerSummary = useMemo(() => summarizeSalesBySeller(sales), [sales]);
+  const sellerSummary = useMemo(
+    () =>
+      summarizeSalesBySeller(
+        sales.filter(
+          (s) => s.status !== 'draft' && s.status !== 'credited' && s.status !== 'cancelled',
+        ),
+      ),
+    [sales],
+  );
 
   const metrics = useMemo(() => {
-    const invoices = sales.filter((s) => s.docType === 'Invoice');
-    const quotations = sales.filter((s) => s.docType === 'Quotation');
+    const invoices = sales.filter(
+      (s) =>
+        s.docType === 'Invoice' &&
+        s.status !== 'draft' &&
+        s.status !== 'credited' &&
+        s.status !== 'cancelled',
+    );
+    const quotations = sales.filter((s) => s.docType === 'Quotation' && s.status !== 'cancelled');
     const totalInvoiced = roundEtb(invoices.reduce((acc, s) => acc + s.totalAmountEtb, 0));
     const totalCollected = roundEtb(invoices.reduce((acc, s) => acc + s.paidAmountEtb, 0));
     const totalReceivables = roundEtb(
@@ -232,12 +316,23 @@ export function SalesCustomersView({
     if (resolved.length === 0) {
       return { subtotalEtb: 0, taxRatePercent: 0, taxAmountEtb: 0, totalAmountEtb: 0 };
     }
-    return calculateSaleTotals({
+    const base = calculateSaleTotals({
       items: resolved,
       taxRatePercent: financialSettings.vatRatePercent,
       applyTax: saleApplyTax,
     });
-  }, [saleLines, products, financialSettings.vatRatePercent, saleApplyTax]);
+    const discountPct = Math.min(100, Math.max(0, Number(saleDiscountPercent) || 0));
+    const discountedSub = roundEtb(base.subtotalEtb * (1 - discountPct / 100));
+    const vatAmt = saleApplyTax
+      ? roundEtb(discountedSub * ((Number(financialSettings.vatRatePercent) || 0) / 100))
+      : 0;
+    return {
+      subtotalEtb: discountedSub,
+      taxRatePercent: base.taxRatePercent,
+      taxAmountEtb: vatAmt,
+      totalAmountEtb: roundEtb(discountedSub + vatAmt),
+    };
+  }, [saleLines, products, financialSettings.vatRatePercent, saleApplyTax, saleDiscountPercent]);
 
   if (!permissions.canViewSales) {
     return (
@@ -257,6 +352,7 @@ export function SalesCustomersView({
     setSaleCustomerId(customers[0]?.id ?? '');
     setSaleSellerUid(currentUser.uid);
     setSaleApplyTax(true);
+    setSaleDiscountPercent('0');
     setSalePaidEtb('0');
     setSalePaymentAccount('Bank');
     setSaleNotes('');
@@ -275,6 +371,14 @@ export function SalesCustomersView({
     setSaleModalOpen(true);
   };
 
+  const buildSaleItemsPayload = () =>
+    saleLines.map((row) => ({
+      productId: row.productId,
+      quantity: Math.max(1, Math.trunc(Number(row.quantity) || 0)),
+      unitPriceEtb: Math.max(0, Number(row.unitPriceEtb) || 0),
+      serialNumbers: row.serialNumbers,
+    }));
+
   const handleCustomerSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -287,6 +391,7 @@ export function SalesCustomersView({
         phone: custPhone,
         email: custEmail,
         address: custAddress,
+        creditLimitEtb: Math.max(0, Number(custCreditLimit) || 0),
       });
       if (created && created.id) {
         setSaleCustomerId(created.id);
@@ -296,9 +401,10 @@ export function SalesCustomersView({
       setCustPhone('');
       setCustEmail('');
       setCustAddress('');
+      setCustCreditLimit('0');
       setCustomerModalOpen(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(language, 'errRequiredFields'));
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -311,12 +417,8 @@ export function SalesCustomersView({
       setErrorMsg(t(language, 'errRequiredFields'));
       return;
     }
-    const items = saleLines.map((row) => ({
-      productId: row.productId,
-      quantity: Math.max(1, Math.trunc(Number(row.quantity) || 0)),
-      unitPriceEtb: Math.max(0, Number(row.unitPriceEtb) || 0),
-      serialNumbers: row.serialNumbers,
-    }));
+    const items = buildSaleItemsPayload();
+    const discountPercent = Math.min(100, Math.max(0, Number(saleDiscountPercent) || 0));
 
     setBusy(true);
     try {
@@ -325,6 +427,7 @@ export function SalesCustomersView({
         customerId: saleCustomerId,
         soldByUid: saleSellerUid,
         applyTax: saleApplyTax,
+        discountPercent,
         initialPaidEtb: saleDocType === 'Invoice' ? Math.max(0, Number(salePaidEtb) || 0) : 0,
         paymentAccount: salePaymentAccount,
         notes: saleNotes,
@@ -332,14 +435,74 @@ export function SalesCustomersView({
       });
       setSaleModalOpen(false);
     } catch (err) {
-      const code = err instanceof Error ? err.message : '';
-      if (code === 'COUNT_MISMATCH') {
-        setErrorMsg(t(language, 'errSerialCountMismatch'));
-      } else if (code === 'INSUFFICIENT_AVAILABLE_STOCK' || code === 'SERIAL_NOT_AVAILABLE') {
-        setErrorMsg(t(language, 'errInsufficientStock'));
-      } else {
-        setErrorMsg(code || t(language, 'errRequiredFields'));
-      }
+      setErrorMsg(formatPhase2Error(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveServerDraftClick = async () => {
+    if (!onSaveServerDraft) return;
+    setErrorMsg(null);
+    if (!saleCustomerId || saleLines.length === 0) {
+      setErrorMsg(t(language, 'errRequiredFields'));
+      return;
+    }
+    setBusy(true);
+    try {
+      await onSaveServerDraft({
+        docType: saleDocType,
+        customerId: saleCustomerId,
+        soldByUid: saleSellerUid,
+        applyTax: saleApplyTax,
+        discountPercent: Math.min(100, Math.max(0, Number(saleDiscountPercent) || 0)),
+        notes: saleNotes,
+        reserveSerials: true,
+        items: buildSaleItemsPayload(),
+      });
+      setSaleModalOpen(false);
+    } catch (err) {
+      setErrorMsg(formatPhase2Error(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveOfflineDraftClick = async () => {
+    if (!onSaveOfflineDraft) return;
+    setErrorMsg(null);
+    if (!saleCustomerId || saleLines.length === 0) {
+      setErrorMsg(t(language, 'errRequiredFields'));
+      return;
+    }
+    const customer = customers.find((c) => c.id === saleCustomerId);
+    setBusy(true);
+    try {
+      await onSaveOfflineDraft({
+        docType: saleDocType,
+        customerId: saleCustomerId,
+        customerName: customer?.name ?? '',
+        soldByUid: saleSellerUid,
+        applyTax: saleApplyTax,
+        discountPercent: Math.min(100, Math.max(0, Number(saleDiscountPercent) || 0)),
+        initialPaidEtb: saleDocType === 'Invoice' ? Math.max(0, Number(salePaidEtb) || 0) : 0,
+        paymentAccount: salePaymentAccount,
+        notes: saleNotes,
+        items: saleLines.map((row) => {
+          const prod = products.find((p) => p.id === row.productId);
+          return {
+            productId: row.productId,
+            productName: prod?.name ?? '',
+            modelNumber: prod?.modelNumber ?? '',
+            quantity: Math.max(1, Math.trunc(Number(row.quantity) || 0)),
+            unitPriceEtb: Math.max(0, Number(row.unitPriceEtb) || 0),
+            serialNumbers: row.serialNumbers,
+          };
+        }),
+      });
+      setSaleModalOpen(false);
+    } catch (err) {
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -355,14 +518,7 @@ export function SalesCustomersView({
       setConvertTarget(null);
       setConvertSerials({});
     } catch (err) {
-      const code = err instanceof Error ? err.message : '';
-      if (code === 'COUNT_MISMATCH') {
-        setErrorMsg(t(language, 'errSerialCountMismatch'));
-      } else if (code === 'INSUFFICIENT_AVAILABLE_STOCK' || code === 'SERIAL_NOT_AVAILABLE') {
-        setErrorMsg(t(language, 'errInsufficientStock'));
-      } else {
-        setErrorMsg(code || t(language, 'errRequiredFields'));
-      }
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -384,7 +540,50 @@ export function SalesCustomersView({
       setPayAmount('');
       setPayReference('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(language, 'errRequiredFields'));
+      setErrorMsg(formatPhase2Error(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFinalizeSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!finalizeTarget || !onFinalizeDraft) return;
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      await onFinalizeDraft(
+        finalizeTarget.id,
+        Math.max(0, Number(finalizePaid) || 0),
+        finalizeAccount,
+        finalizeRef,
+      );
+      setFinalizeTarget(null);
+      setFinalizePaid('0');
+      setFinalizeRef('');
+    } catch (err) {
+      setErrorMsg(formatPhase2Error(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreditNoteSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!creditNoteTarget || !onIssueCreditNote) return;
+    setErrorMsg(null);
+    if (cnReason.trim().length < 2) {
+      setErrorMsg(t(language, 'errReasonRequired'));
+      return;
+    }
+    setBusy(true);
+    try {
+      await onIssueCreditNote(creditNoteTarget.id, cnReason.trim(), cnAccount, cnRestock);
+      setCreditNoteTarget(null);
+      setCnReason('');
+      setCnRestock(true);
+    } catch (err) {
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -485,6 +684,79 @@ export function SalesCustomersView({
           </p>
         </div>
       </div>
+
+      {/* Encrypted Offline Drafts Queue */}
+      {supabaseMode && offlineDrafts.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3 no-print">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-xs font-bold text-amber-950">
+                  {t(language, 'offlineDraftQueueTitle')} ({offlineDrafts.length})
+                </h2>
+                <p className="text-[11px] text-amber-900 mt-0.5">
+                  {t(language, 'offlineDraftQueueDesc')}
+                </p>
+              </div>
+            </div>
+            {onUploadOfflineDrafts && (
+              <button
+                type="button"
+                disabled={!isOnline || busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setErrorMsg(null);
+                  try {
+                    await onUploadOfflineDrafts();
+                  } catch (err) {
+                    setErrorMsg(formatPhase2Error(err, language));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B0C0E] text-[#FACC15] text-xs font-bold hover:bg-neutral-800 disabled:opacity-50 shrink-0 cursor-pointer"
+              >
+                <UploadCloud className="w-3.5 h-3.5" />
+                <span>{t(language, 'syncOfflineDraftsBtn')}</span>
+              </button>
+            )}
+          </div>
+          {errorMsg && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {errorMsg}
+            </div>
+          )}
+          <div className="divide-y divide-amber-200/70 bg-white/80 rounded-lg border border-amber-200/80">
+            {offlineDrafts.map((draft) => (
+              <div
+                key={draft.id}
+                className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-[#0B0C0E]">
+                    {translateEnumLabel(language, draft.docType)} · {draft.customerName || draft.customerId}
+                  </span>
+                  <span className="text-neutral-600 ml-2">
+                    ({draft.items.map((it) => `${it.quantity}x ${it.productName}`).join(', ')})
+                  </span>
+                </div>
+                {onDiscardOfflineDraft && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onDiscardOfflineDraft(draft.id)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t(language, 'deleteOfflineDraftBtn')}</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center gap-6 border-b border-neutral-200 no-print">
@@ -597,7 +869,7 @@ export function SalesCustomersView({
                 <tbody className="divide-y divide-neutral-100 text-xs">
                   {filteredSales.map((s) => {
                     const remaining =
-                      s.docType === 'Invoice'
+                      s.docType === 'Invoice' && s.status !== 'draft' && s.status !== 'credited'
                         ? Math.max(0, roundEtb(s.totalAmountEtb - s.paidAmountEtb))
                         : 0;
                     const statusColor =
@@ -607,7 +879,20 @@ export function SalesCustomersView({
                           ? 'text-amber-700'
                           : s.paymentStatus === 'Unpaid'
                             ? 'text-red-700'
-                            : 'text-neutral-600';
+                            : s.paymentStatus === 'Credited'
+                              ? 'text-purple-700'
+                              : s.paymentStatus === 'Draft'
+                                ? 'text-blue-700'
+                                : 'text-neutral-600';
+                    const isDraft = s.status === 'draft';
+                    const isFinalizedInvoice =
+                      s.docType === 'Invoice' && (s.status === 'finalized' || !supabaseMode);
+                    const needsDiscountApproval =
+                      supabaseMode &&
+                      isDraft &&
+                      (s.discountPercent ?? 0) >
+                        (financialSettings.maxUnapprovedDiscountPercent ?? 5) &&
+                      !s.discountApprovedBy;
                     return (
                       <tr key={s.id} className="hover:bg-neutral-50">
                         <td className="py-3 px-4 whitespace-nowrap">
@@ -615,6 +900,25 @@ export function SalesCustomersView({
                           <div className="text-[11px] text-neutral-500">
                             {translateEnumLabel(language, s.docType)} · {new Date(s.createdAt).toLocaleDateString()}
                           </div>
+                          {isDraft && (
+                            <div className="text-[10px] font-semibold text-blue-700 mt-0.5">
+                              {t(language, 'draftBadgeLabel')}
+                            </div>
+                          )}
+                          {s.expiresAt && isDraft && (
+                            <div className="text-[10px] text-amber-700 flex items-center gap-1 mt-0.5">
+                              <Clock className="w-3 h-3" />
+                              <span>
+                                {t(language, 'reservedUntilLabel')}:{' '}
+                                {new Date(s.expiresAt).toLocaleString()}
+                              </span>
+                            </div>
+                          )}
+                          {s.creditNoteNumber && (
+                            <div className="font-mono text-[10px] font-semibold text-purple-700 mt-0.5">
+                              CN: {s.creditNoteNumber}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-[#0B0C0E]">{s.customerName}</div>
@@ -646,7 +950,12 @@ export function SalesCustomersView({
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                           <div className="font-bold text-[#0B0C0E]">{formatEtb(s.totalAmountEtb)}</div>
-                          {s.docType === 'Invoice' && (
+                          {(s.discountPercent ?? 0) > 0 && (
+                            <div className="text-[10px] text-neutral-500">
+                              -{s.discountPercent}%
+                            </div>
+                          )}
+                          {s.docType === 'Invoice' && !isDraft && (
                             <div className="text-[11px] text-neutral-500">
                               Paid: {formatEtb(s.paidAmountEtb)}
                             </div>
@@ -664,40 +973,108 @@ export function SalesCustomersView({
                             <FileText className="w-3.5 h-3.5" />
                             <span>{t(language, 'viewInvoiceBtn')}</span>
                           </button>
-                          {s.docType === 'Quotation' && permissions.canRegisterSales && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setErrorMsg(null);
-                                const initMap: Record<string, string[]> = {};
-                                s.items.forEach((it) => {
-                                  initMap[it.productId] = it.serialNumbers ?? [];
-                                });
-                                setConvertSerials(initMap);
-                                setConvertTarget(s);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{t(language, 'convertInvoiceBtn')}</span>
-                            </button>
-                          )}
-                          {s.docType === 'Invoice' && permissions.canRecordPayments && remaining > 0.01 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setErrorMsg(null);
-                                setPayAmount(String(remaining));
-                                setPayAccount(s.paymentAccount);
-                                setPayReference(s.documentNumber);
-                                setPayTarget(s);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] cursor-pointer"
-                            >
-                              <DollarSign className="w-3.5 h-3.5" />
-                              <span>{t(language, 'recordPaymentBtn')}</span>
-                            </button>
-                          )}
+                          {s.docType === 'Quotation' &&
+                            s.status !== 'finalized' &&
+                            s.status !== 'cancelled' &&
+                            permissions.canRegisterSales && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setErrorMsg(null);
+                                  const initMap: Record<string, string[]> = {};
+                                  s.items.forEach((it) => {
+                                    initMap[it.productId] = it.serialNumbers ?? [];
+                                  });
+                                  setConvertSerials(initMap);
+                                  setConvertTarget(s);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{t(language, 'convertInvoiceBtn')}</span>
+                              </button>
+                            )}
+                          {needsDiscountApproval &&
+                            permissions.canReassignSeller &&
+                            onApproveDiscount && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  setErrorMsg(null);
+                                  try {
+                                    await onApproveDiscount(s.id);
+                                  } catch (err) {
+                                    setErrorMsg(formatPhase2Error(err, language));
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-amber-400 bg-amber-50 text-amber-900 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{s.discountPercent}% OK</span>
+                              </button>
+                            )}
+                          {supabaseMode &&
+                            s.docType === 'Invoice' &&
+                            isDraft &&
+                            permissions.canRegisterSales &&
+                            onFinalizeDraft && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setErrorMsg(null);
+                                  setFinalizePaid('0');
+                                  setFinalizeAccount(s.paymentAccount || 'Bank');
+                                  setFinalizeRef('');
+                                  setFinalizeTarget(s);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{t(language, 'finalizeInvoiceBtn')}</span>
+                              </button>
+                            )}
+                          {isFinalizedInvoice &&
+                            permissions.canRecordPayments &&
+                            remaining > 0.01 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setErrorMsg(null);
+                                  setPayAmount(String(remaining));
+                                  setPayAccount(s.paymentAccount);
+                                  setPayReference(s.documentNumber);
+                                  setPayTarget(s);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] cursor-pointer"
+                              >
+                                <DollarSign className="w-3.5 h-3.5" />
+                                <span>{t(language, 'recordPaymentBtn')}</span>
+                              </button>
+                            )}
+                          {supabaseMode &&
+                            s.docType === 'Invoice' &&
+                            s.status === 'finalized' &&
+                            (permissions.canRecordPayments || permissions.canReassignSeller) &&
+                            onIssueCreditNote && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setErrorMsg(null);
+                                  setCnReason('');
+                                  setCnAccount(s.paymentAccount || 'Bank');
+                                  setCnRestock(true);
+                                  setCreditNoteTarget(s);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-purple-300 bg-purple-50 text-purple-800 text-xs font-semibold hover:bg-purple-100 cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>{t(language, 'issueCreditNoteBtn')}</span>
+                              </button>
+                            )}
                         </td>
                       </tr>
                     );
@@ -807,7 +1184,12 @@ export function SalesCustomersView({
                         {formatEtb(c.totalPurchasedEtb)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-semibold text-amber-700 tabular-nums whitespace-nowrap">
-                        {formatEtb(c.outstandingBalanceEtb)}
+                        <div>{formatEtb(c.outstandingBalanceEtb)}</div>
+                        {(c.creditLimitEtb ?? 0) > 0 && (
+                          <div className="text-[10px] text-neutral-500">
+                            Limit: {formatEtb(c.creditLimitEtb ?? 0)}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -900,7 +1282,7 @@ export function SalesCustomersView({
                     className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg"
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
                     {t(language, 'companyAddressLabel')}
                   </label>
@@ -909,6 +1291,19 @@ export function SalesCustomersView({
                     value={custAddress}
                     onChange={(e) => setCustAddress(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                    {t(language, 'fieldCreditLimitEtb')}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={custCreditLimit}
+                    onChange={(e) => setCustCreditLimit(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
                   />
                 </div>
               </div>
@@ -949,6 +1344,12 @@ export function SalesCustomersView({
               </button>
             </div>
             <form onSubmit={handleCreateSaleSubmit} className="p-6 overflow-y-auto space-y-5">
+              {supabaseMode && !isOnline && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <span>{t(language, 'errOfflineServerConfirmationRequired')}</span>
+                </div>
+              )}
               {errorMsg && (
                 <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
@@ -1158,7 +1559,7 @@ export function SalesCustomersView({
                 })}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
                 <label className="flex items-center gap-2 text-xs font-semibold text-[#0B0C0E] cursor-pointer pb-2">
                   <input
                     type="checkbox"
@@ -1170,6 +1571,21 @@ export function SalesCustomersView({
                     {t(language, 'applyVatLabel')} ({financialSettings.vatRatePercent}%)
                   </span>
                 </label>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                    {t(language, 'fieldDiscountPercent')}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={saleDiscountPercent}
+                    onChange={(e) => setSaleDiscountPercent(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                  />
+                </div>
 
                 {saleDocType === 'Invoice' && (
                   <>
@@ -1236,7 +1652,7 @@ export function SalesCustomersView({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setSaleModalOpen(false)}
@@ -1244,13 +1660,43 @@ export function SalesCustomersView({
                 >
                   {t(language, 'cancel')}
                 </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] disabled:opacity-60 cursor-pointer"
-                >
-                  {saleDocType === 'Invoice' ? t(language, 'issueInvoiceBtn') : t(language, 'saveQuotationBtn')}
-                </button>
+                {supabaseMode && onSaveOfflineDraft && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSaveOfflineDraftClick}
+                    className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60 ${
+                      !isOnline
+                        ? 'bg-[#FACC15] text-[#0B0C0E] hover:bg-[#EAB308]'
+                        : 'border border-neutral-300 text-[#0B0C0E] hover:bg-neutral-50'
+                    }`}
+                  >
+                    {t(language, 'saveOfflineDraftBtn')}
+                  </button>
+                )}
+                {supabaseMode && onSaveServerDraft && isOnline && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSaveServerDraftClick}
+                    className="px-4 py-2 rounded-lg border border-neutral-300 text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 disabled:opacity-60 cursor-pointer"
+                  >
+                    {t(language, 'saveDraftBtn')}
+                  </button>
+                )}
+                {(!supabaseMode || isOnline) && (
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 py-2 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] disabled:opacity-60 cursor-pointer"
+                  >
+                    {saleDocType === 'Invoice'
+                      ? supabaseMode
+                        ? t(language, 'finalizeInvoiceBtn')
+                        : t(language, 'issueInvoiceBtn')
+                      : t(language, 'saveQuotationBtn')}
+                  </button>
+                )}
               </div>
             </form>
           </div>
@@ -1436,6 +1882,165 @@ export function SalesCustomersView({
         </div>
       )}
 
+      {/* Finalize Server Draft Invoice Modal */}
+      {finalizeTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="bg-white border border-neutral-200 rounded-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 bg-[#0B0C0E] text-white flex items-center justify-between">
+              <h2 className="font-display text-base font-bold">
+                {t(language, 'finalizeInvoiceBtn')} · {finalizeTarget.documentNumber}
+              </h2>
+              <button
+                type="button"
+                aria-label={t(language, 'close')}
+                onClick={() => setFinalizeTarget(null)}
+                className="p-1.5 rounded-md text-neutral-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleFinalizeSubmit} className="p-6 space-y-4">
+              {errorMsg && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                  {t(language, 'fieldInitialPaidEtb')}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={finalizePaid}
+                  onChange={(e) => setFinalizePaid(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                  {t(language, 'fieldAccountLabel')}
+                </label>
+                <select
+                  value={finalizeAccount}
+                  onChange={(e) => setFinalizeAccount(e.target.value as FinancialAccount)}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg bg-white"
+                >
+                  <option value="Bank">{t(language, 'accountBank')}</option>
+                  <option value="Cash">{t(language, 'accountCash')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                  {t(language, 'fieldRefCode')}
+                </label>
+                <input
+                  type="text"
+                  value={finalizeRef}
+                  onChange={(e) => setFinalizeRef(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFinalizeTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-neutral-300 text-xs font-semibold text-neutral-700 cursor-pointer"
+                >
+                  {t(language, 'cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-4 py-2 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] disabled:opacity-60 cursor-pointer"
+                >
+                  {t(language, 'finalizeInvoiceBtn')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Issue Credit Note Modal */}
+      {creditNoteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="bg-white border border-neutral-200 rounded-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 bg-[#0B0C0E] text-white flex items-center justify-between">
+              <h2 className="font-display text-base font-bold">
+                {t(language, 'creditNoteModalTitle')} · {creditNoteTarget.documentNumber}
+              </h2>
+              <button
+                type="button"
+                aria-label={t(language, 'close')}
+                onClick={() => setCreditNoteTarget(null)}
+                className="p-1.5 rounded-md text-neutral-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreditNoteSubmit} className="p-6 space-y-4">
+              {errorMsg && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                  {t(language, 'creditNoteReasonLabel')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cnReason}
+                  onChange={(e) => setCnReason(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                  {t(language, 'fieldAccountLabel')}
+                </label>
+                <select
+                  value={cnAccount}
+                  onChange={(e) => setCnAccount(e.target.value as FinancialAccount)}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg bg-white"
+                >
+                  <option value="Bank">{t(language, 'accountBank')}</option>
+                  <option value="Cash">{t(language, 'accountCash')}</option>
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#0B0C0E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cnRestock}
+                  onChange={(e) => setCnRestock(e.target.checked)}
+                  className="w-4 h-4 accent-[#0B0C0E]"
+                />
+                <span>{t(language, 'creditNoteRestockLabel')}</span>
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreditNoteTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-neutral-300 text-xs font-semibold text-neutral-700 cursor-pointer"
+                >
+                  {t(language, 'cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-4 py-2 rounded-lg bg-purple-700 text-white text-xs font-bold hover:bg-purple-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {t(language, 'issueCreditNoteBtn')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Printable Invoice / Quotation Modal */}
       {inspectSale && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -1547,6 +2152,12 @@ export function SalesCustomersView({
 
               {/* Totals */}
               <div className="border-t border-neutral-300 pt-4 flex flex-col items-end space-y-1.5 font-mono tabular-nums">
+                {(inspectSale.discountPercent ?? 0) > 0 && (
+                  <div className="flex justify-between w-64 text-neutral-600">
+                    <span>{t(language, 'fieldDiscountPercent')}:</span>
+                    <span>-{inspectSale.discountPercent}%</span>
+                  </div>
+                )}
                 <div className="flex justify-between w-64">
                   <span className="text-neutral-600">{t(language, 'subtotalLabel')}:</span>
                   <span>{formatEtb(inspectSale.subtotalEtb)}</span>

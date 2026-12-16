@@ -16,6 +16,7 @@ import {
 import { mapInventoryErrorCode } from '../utils/localStateEngine';
 import { t, translateEnumLabel } from '../i18n/translations';
 import { RegisterProductPayload } from '../services/erpFirestore';
+import { formatPhase2Error } from '../services/supabasePhase2';
 
 interface ProductFormModalProps {
   language: Language;
@@ -231,7 +232,7 @@ export function ProductFormModal({
       }
       onClose();
     } catch (err) {
-      setError(t(language, mapInventoryErrorCode(err)));
+      setError(formatPhase2Error(err, language) || t(language, mapInventoryErrorCode(err)));
     } finally {
       setSubmitting(false);
     }

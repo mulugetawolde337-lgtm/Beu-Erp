@@ -57,6 +57,7 @@ export enum MovementType {
   RESERVE = 'reserve',
   RELEASE = 'release',
   SALE = 'sale',
+  RETURN = 'return',
 }
 
 export interface CompanyProfile {
@@ -134,6 +135,10 @@ export interface SerialUnit {
   soldByEmail?: string;
   saleInvoiceId?: string;
   soldAt?: string;
+  reservedDocId?: string;
+  reservedExpiresAt?: string;
+  warrantyStartsAt?: string;
+  warrantyMonths?: number;
   supplierPurchaseOrderId?: string;
   createdByUid: string;
   createdAt: string;
@@ -231,7 +236,7 @@ export interface ImportOrder {
 // Phase 3: Customers, Sales & Seller Attribution
 export type CustomerType = 'Corporate' | 'Government' | 'Individual';
 export type SaleDocType = 'Invoice' | 'Quotation';
-export type SalePaymentStatus = 'Paid' | 'Partial' | 'Unpaid' | 'Quotation';
+export type SalePaymentStatus = 'Paid' | 'Partial' | 'Unpaid' | 'Quotation' | 'Draft' | 'Credited';
 export type PaymentMethod = 'Cash' | 'Bank Transfer' | 'Mobile Money' | 'Cheque';
 export type FinancialAccount = 'Cash' | 'Bank';
 
@@ -243,6 +248,7 @@ export interface Customer {
   phone: string;
   email: string;
   address: string;
+  creditLimitEtb?: number;
   totalPurchasedEtb: number;
   outstandingBalanceEtb: number;
   createdByUid: string;
@@ -265,12 +271,16 @@ export interface SaleLineItem {
 export interface SaleRecord {
   id: string;
   documentNumber: string;
+  draftToken?: string;
   docType: SaleDocType;
+  status?: 'draft' | 'finalized' | 'cancelled' | 'credited';
   customerId: string;
   customerName: string;
   customerTin: string;
   items: SaleLineItem[];
   subtotalEtb: number;
+  discountPercent?: number;
+  discountApprovedBy?: string;
   taxRatePercent: number;
   taxAmountEtb: number;
   totalAmountEtb: number;
@@ -283,6 +293,10 @@ export interface SaleRecord {
   soldByRole: UserRole;
   registeredByUid: string;
   registeredByName: string;
+  expiresAt?: string;
+  finalizedAt?: string;
+  creditNoteNumber?: string;
+  isOfflineDraft?: boolean;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -331,6 +345,11 @@ export interface LedgerEntry {
 export interface FinancialSettings {
   vatRatePercent: number;
   defaultCurrency: 'ETB';
+  quoteExpiryHours?: number;
+  maxUnapprovedDiscountPercent?: number;
+  periodLockBefore?: string;
+  lastBackupAt?: string;
+  backupPublicKeyPem?: string;
   updatedByUid?: string;
   updatedAt: string;
 }
@@ -383,4 +402,5 @@ export type ActiveView =
   | 'users'
   | 'phase2_imports'
   | 'phase3_sales'
-  | 'phase4_finance';
+  | 'phase4_finance'
+  | 'admin_backup';

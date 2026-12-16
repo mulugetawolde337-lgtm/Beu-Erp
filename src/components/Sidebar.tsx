@@ -8,12 +8,16 @@ import {
   Ship,
   Receipt,
   Wallet,
+  Archive,
   Building2,
+  Cloud,
+  CloudUpload,
   KeyRound,
+  Lock,
   LogOut,
   X,
 } from 'lucide-react';
-import { ActiveView, CompanyProfile, Language, UserProfile } from '../types/erp';
+import { ActiveView, CompanyProfile, Language, UserProfile, UserRole } from '../types/erp';
 import { t, translateEnumLabel, TranslationKey } from '../i18n/translations';
 import { RolePermissions } from '../utils/rbac';
 import { BrandLogo } from './BrandLogo';
@@ -27,10 +31,14 @@ interface SidebarProps {
   canManageCompany: boolean;
   onOpenCompanySettings: () => void;
   onOpenChangePassword: () => void;
+  onLockOrSetupPin?: () => void;
+  pinEnabled?: boolean;
   onSignOut: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   isLocalMode?: boolean;
+  pendingOfflineSyncCount?: number;
+  onOpenCloudSync?: () => void;
   permissions?: RolePermissions;
 }
 
@@ -67,13 +75,23 @@ export function Sidebar({
   canManageCompany,
   onOpenCompanySettings,
   onOpenChangePassword,
+  onLockOrSetupPin,
+  pinEnabled = false,
   onSignOut,
   mobileOpen,
   onCloseMobile,
   isLocalMode = false,
+  pendingOfflineSyncCount = 0,
+  onOpenCloudSync,
   permissions,
 }: SidebarProps) {
   const brandTitle = company.isConfigured ? company.companyName : t(language, 'brandName');
+  const visibleAdminNav = ADMIN_NAV.concat(
+    user.role === UserRole.SUPER_ADMIN
+      ? [{ id: 'admin_backup', labelKey: 'navBackup', icon: Archive }]
+      : [],
+  );
+
   const visibleCommercialNav = COMMERCIAL_NAV.filter((item) => {
     if (!permissions) return true;
     if (item.id === 'phase2_imports') return permissions.canViewImports;
@@ -164,7 +182,7 @@ export function Sidebar({
           <p className="px-3 mb-2 text-[11px] font-semibold text-neutral-400 tracking-wide">
             {t(language, 'navAdmin')}
           </p>
-          {renderNavList(ADMIN_NAV)}
+          {renderNavList(visibleAdminNav)}
         </div>
 
         {visibleCommercialNav.length > 0 && (
@@ -192,6 +210,34 @@ export function Sidebar({
           )}
         </div>
         <div className="space-y-2">
+          {onOpenCloudSync && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenCloudSync();
+                onCloseMobile();
+              }}
+              className={`w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                isLocalMode
+                  ? 'bg-[#FACC15] text-[#0B0C0E] hover:bg-[#EAB308]'
+                  : 'border border-white/15 text-neutral-200 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {isLocalMode ? (
+                <CloudUpload className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+              )}
+              <span className="truncate">
+                {isLocalMode ? t(language, 'syncPushButton') : t(language, 'syncStatusCloud')}
+              </span>
+              {isLocalMode && pendingOfflineSyncCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#0B0C0E] text-[#FACC15] font-mono text-[10px] tabular-nums">
+                  {pendingOfflineSyncCount}
+                </span>
+              )}
+            </button>
+          )}
           {canManageCompany && (
             <button
               type="button"
@@ -216,6 +262,19 @@ export function Sidebar({
             <KeyRound className="w-3.5 h-3.5 text-[#FACC15]" />
             <span>{t(language, 'changePasswordButton')}</span>
           </button>
+          {onLockOrSetupPin && (
+            <button
+              type="button"
+              onClick={() => {
+                onLockOrSetupPin();
+                onCloseMobile();
+              }}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-white/15 text-xs font-semibold text-neutral-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5 text-[#FACC15]" />
+              <span>{pinEnabled ? t(language, 'pinLockNowBtn') : t(language, 'pinManageBtn')}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onSignOut}

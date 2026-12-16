@@ -8,12 +8,17 @@ import {
   validateEmailFormat,
   validatePasswordStrength,
 } from '../utils/authSecurity';
+import { mapSupabaseAuthError, normalizePhoneToE164 } from '../utils/supabaseAuthSecurity';
 import type { CreateEmployeePayload } from '../services/erpFirestore';
+
+export type ExtendedCreateEmployeePayload = CreateEmployeePayload & {
+  phone?: string;
+};
 
 interface CreateEmployeeModalProps {
   language: Language;
   onClose: () => void;
-  onSubmit: (payload: CreateEmployeePayload) => Promise<void>;
+  onSubmit: (payload: ExtendedCreateEmployeePayload) => Promise<void>;
 }
 
 const DEPARTMENTS = [
@@ -32,6 +37,7 @@ export function CreateEmployeeModal({
 }: CreateEmployeeModalProps) {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [role, setRole] = useState<UserRole>(UserRole.WAREHOUSE_EMPLOYEE);
   const [department, setDepartment] = useState(DEPARTMENTS[3]);
   const [setupMode, setSetupMode] = useState<'initial_password' | 'email_setup'>('initial_password');
@@ -54,8 +60,18 @@ export function CreateEmployeeModal({
       setError(t(language, 'errRequiredFields'));
       return;
     }
-    if (!validateEmailFormat(email)) {
+    const cleanEmail = email.trim().toLowerCase();
+    const normalizedPhone = phone.trim() ? normalizePhoneToE164(phone) : null;
+    if (!cleanEmail && !normalizedPhone) {
+      setError(t(language, 'errInvalidIdentifier'));
+      return;
+    }
+    if (cleanEmail && !validateEmailFormat(cleanEmail)) {
       setError(t(language, 'errInvalidEmail'));
+      return;
+    }
+    if (phone.trim() && !normalizedPhone) {
+      setError(t(language, 'errInvalidIdentifier'));
       return;
     }
     if (setupMode === 'initial_password') {
@@ -70,7 +86,8 @@ export function CreateEmployeeModal({
     try {
       await onSubmit({
         displayName: displayName.trim(),
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
+        phone: normalizedPhone ?? undefined,
         role,
         department,
         setupMode,
@@ -83,7 +100,8 @@ export function CreateEmployeeModal({
       } else if (err instanceof Error && err.message === 'UNAUTHORIZED_ROLE') {
         setError(t(language, 'errNoPermission'));
       } else {
-        setError(t(language, mapFirebaseAuthErrorCode(err)));
+        const fbKey = mapFirebaseAuthErrorCode(err);
+        setError(t(language, fbKey !== 'errAuthGeneric' ? fbKey : mapSupabaseAuthError(err)));
       }
     } finally {
       setSubmitting(false);
@@ -140,19 +158,34 @@ export function CreateEmployeeModal({
             />
           </div>
 
-          <div>
-            <label htmlFor="emp-email" className="block text-xs font-semibold text-[#0B0C0E] mb-1">
-              {t(language, 'empEmail')} *
-            </label>
-            <input
-              id="emp-email"
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="dawit.bekele@beu-erp.com"
-              className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="emp-email" className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                {t(language, 'empEmail')}
+              </label>
+              <input
+                id="emp-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="dawit.bekele@beu-erp.com"
+                className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="emp-phone" className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                {t(language, 'empPhoneOptional')}
+              </label>
+              <input
+                id="emp-phone"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder={t(language, 'empPhonePlaceholder')}
+                className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

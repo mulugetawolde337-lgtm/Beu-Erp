@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound, X } from 'lucide-react';
 import { Language } from '../types/erp';
 import { t } from '../i18n/translations';
 import { mapFirebaseAuthErrorCode, validatePasswordStrength } from '../utils/authSecurity';
+import { mapSupabaseAuthError } from '../utils/supabaseAuthSecurity';
 
 interface ChangePasswordModalProps {
   language: Language;
@@ -41,7 +42,8 @@ export function ChangePasswordModal({
       await onSubmit(newPassword);
       if (onClose) onClose();
     } catch (err) {
-      setError(t(language, mapFirebaseAuthErrorCode(err)));
+      const fbKey = mapFirebaseAuthErrorCode(err);
+      setError(t(language, fbKey !== 'errAuthGeneric' ? fbKey : mapSupabaseAuthError(err)));
     } finally {
       setSaving(false);
     }

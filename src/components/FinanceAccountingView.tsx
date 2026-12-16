@@ -24,6 +24,7 @@ import {
 import { t, translateEnumLabel } from '../i18n/translations';
 import { formatEtb } from '../utils/inventoryLogic';
 import { computeFinancialSummary, financialSummaryToCsv } from '../utils/phase234Logic';
+import { formatPhase2Error } from '../services/supabasePhase2';
 import { RolePermissions } from '../utils/rbac';
 
 interface FinanceAccountingViewProps {
@@ -44,7 +45,11 @@ interface FinanceAccountingViewProps {
     referenceCode?: string;
     incurredDate: string;
   }) => Promise<void>;
-  onUpdateFinancialSettings: (vatRatePercent: number) => Promise<void>;
+  onUpdateFinancialSettings: (
+    vatRatePercent: number,
+    periodLockBefore?: string | null,
+    clearPeriodLock?: boolean,
+  ) => Promise<void>;
 }
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
@@ -100,8 +105,9 @@ export function FinanceAccountingView({
   const [expRef, setExpRef] = useState('');
   const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
 
-  // VAT Rate Form
+  // VAT Rate & Period Lock Form
   const [vatInput, setVatInput] = useState(String(financialSettings.vatRatePercent));
+  const [periodLockInput, setPeriodLockInput] = useState(financialSettings.periodLockBefore ?? '');
 
   const summary = useMemo(
     () =>
@@ -156,7 +162,7 @@ export function FinanceAccountingView({
       setExpRef('');
       setExpenseModalOpen(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(language, 'errRequiredFields'));
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -168,10 +174,14 @@ export function FinanceAccountingView({
     setSavedNotice(null);
     setBusy(true);
     try {
-      await onUpdateFinancialSettings(Number(vatInput) || 0);
+      await onUpdateFinancialSettings(
+        Number(vatInput) || 0,
+        periodLockInput.trim() || null,
+        !periodLockInput.trim(),
+      );
       setSavedNotice(t(language, 'taxSettingsSaved'));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t(language, 'errRequiredFields'));
+      setErrorMsg(formatPhase2Error(err, language));
     } finally {
       setBusy(false);
     }
@@ -560,6 +570,29 @@ export function FinanceAccountingView({
                 disabled={!permissions.canManageExpenses}
                 className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                {t(language, 'periodLockBeforeLabel')}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={periodLockInput}
+                  onChange={(e) => setPeriodLockInput(e.target.value)}
+                  disabled={!permissions.canManageExpenses}
+                  className="flex-1 px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                />
+                {permissions.canManageExpenses && periodLockInput && (
+                  <button
+                    type="button"
+                    onClick={() => setPeriodLockInput('')}
+                    className="px-3 py-2 rounded-lg border border-neutral-300 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+                  >
+                    {t(language, 'clearPeriodLockBtn')}
+                  </button>
+                )}
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">

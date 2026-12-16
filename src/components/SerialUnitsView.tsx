@@ -10,6 +10,7 @@ interface SerialUnitsViewProps {
   serialUnits: SerialUnit[];
   movements: StockMovement[];
   canViewPurchaseCosts: boolean;
+  onExpireStaleReservations?: () => Promise<number>;
 }
 
 export function SerialUnitsView({
@@ -18,10 +19,13 @@ export function SerialUnitsView({
   serialUnits,
   movements,
   canViewPurchaseCosts,
+  onExpireStaleReservations,
 }: SerialUnitsViewProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedUnit, setSelectedUnit] = useState<SerialUnit | null>(null);
+  const [expiring, setExpiring] = useState(false);
+  const [expireNotice, setExpireNotice] = useState<string | null>(null);
 
   const productLookup = useMemo(
     () => new Map(products.map((p) => [p.id, p])),
@@ -55,12 +59,39 @@ export function SerialUnitsView({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-[#0B0C0E]">
-          {t(language, 'serialsTitle')}
-        </h1>
-        <p className="text-sm text-neutral-600 mt-1">{t(language, 'serialsSubtitle')}</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#0B0C0E]">
+            {t(language, 'serialsTitle')}
+          </h1>
+          <p className="text-sm text-neutral-600 mt-1">{t(language, 'serialsSubtitle')}</p>
+        </div>
+        {onExpireStaleReservations && (
+          <button
+            type="button"
+            disabled={expiring}
+            onClick={async () => {
+              setExpiring(true);
+              setExpireNotice(null);
+              try {
+                const count = await onExpireStaleReservations();
+                setExpireNotice(`${t(language, 'staleReservationsExpiredNotice')} ${count}`);
+              } finally {
+                setExpiring(false);
+              }
+            }}
+            className="px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 disabled:opacity-50 self-start sm:self-auto cursor-pointer"
+          >
+            {expiring ? '...' : t(language, 'expireStaleReservationsBtn')}
+          </button>
+        )}
       </div>
+
+      {expireNotice && (
+        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
+          {expireNotice}
+        </div>
+      )}
 
       <div className="bg-white border border-neutral-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
         <div className="sm:col-span-8 relative">
@@ -135,6 +166,19 @@ export function SerialUnitsView({
                       <td className="py-3 px-4 text-neutral-600">{u.warehouseLocation}</td>
                       <td className="py-3 px-4 whitespace-nowrap font-semibold text-[#0B0C0E]">
                         <div>{translateEnumLabel(language, u.status)}</div>
+                        {u.status === SerialStatus.RESERVED && u.reservedExpiresAt && (
+                          <div className="text-[11px] font-normal text-amber-700 mt-0.5">
+                            {t(language, 'reservedUntilLabel')}:{' '}
+                            {new Date(u.reservedExpiresAt).toLocaleString()}
+                          </div>
+                        )}
+                        {u.status === SerialStatus.SOLD && u.warrantyStartsAt && (
+                          <div className="text-[11px] font-normal text-emerald-700 mt-0.5">
+                            {t(language, 'warrantyStartedLabel')}:{' '}
+                            {new Date(u.warrantyStartsAt).toLocaleDateString()}
+                            {u.warrantyMonths ? ` (${u.warrantyMonths}m)` : ''}
+                          </div>
+                        )}
                         {u.status === SerialStatus.SOLD && (u.soldToCustomerName || u.soldByName) && (
                           <div className="text-[11px] font-normal text-neutral-500 mt-0.5">
                             {u.soldToCustomerName}

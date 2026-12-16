@@ -80,12 +80,24 @@ export function AccountStatusScreen({
         : ShieldAlert;
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-[#0B0C0E] flex flex-col">
-      <header className="h-16 px-6 lg:px-10 border-b border-neutral-200 flex items-center justify-between gap-6 bg-white">
+    <div className="relative min-h-screen bg-[#0B0C0E] text-white flex flex-col overflow-hidden">
+      <img
+        src="/src/assets/images/dashboard_industrial_bay_bg_1797327225112.jpg"
+        alt=""
+        aria-hidden="true"
+        referrerPolicy="no-referrer"
+        className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-b from-[#0B0C0E]/85 via-[#0B0C0E]/80 to-[#0B0C0E]/92 backdrop-blur-[2px] pointer-events-none"
+      />
+
+      <header className="relative z-10 h-16 px-6 lg:px-10 border-b border-white/10 flex items-center justify-between gap-6 bg-[#0B0C0E]/60 backdrop-blur-sm">
         <div className="flex items-center gap-3 shrink-0 min-w-0">
-          <BrandLogo size="header" surface="light" />
+          <BrandLogo size="header" surface="dark" />
           {company.isConfigured && (
-            <span className="font-display font-bold text-base tracking-tight text-[#0B0C0E] truncate">
+            <span className="font-display font-bold text-base tracking-tight text-white truncate">
               {company.companyName}
             </span>
           )}
@@ -95,15 +107,15 @@ export function AccountStatusScreen({
           type="button"
           onClick={onToggleLanguage}
           aria-label={t(language, 'languageLabel')}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border border-neutral-300 bg-white text-[#0B0C0E] hover:bg-neutral-100 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border border-white/20 bg-white/5 text-white hover:bg-white/15 transition-colors cursor-pointer"
         >
-          <Globe className="w-4 h-4 text-[#0B0C0E]" />
+          <Globe className="w-4 h-4 text-[#FACC15]" />
           <span>{t(language, 'switchLanguage')}</span>
         </button>
       </header>
 
-      <main className="flex-1 flex items-center justify-center p-6">
-        <div className="bg-white border border-neutral-200 rounded-2xl max-w-md w-full p-7 shadow-sm space-y-5">
+      <main className="relative z-10 flex-1 flex items-center justify-center p-6">
+        <div className="bg-white text-[#0B0C0E] border border-neutral-200 rounded-2xl max-w-md w-full p-7 shadow-2xl space-y-5">
           <div className="w-12 h-12 rounded-xl bg-[#0B0C0E] flex items-center justify-center">
             <Icon className="w-6 h-6 text-[#FACC15]" />
           </div>
