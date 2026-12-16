@@ -28,26 +28,9 @@ interface PublicLandingPageProps {
   language: Language;
   onSelectLanguage: (lang: Language) => void;
   onNavigateSignIn: () => void;
-  onNavigateRequestAccess: () => void;
 }
 
 const BEU_TECH_URL = 'https://www.beutech.com.et/';
-
-function getSafeDemoUrl(): string | null {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  const raw = (env?.VITE_DEMO_URL ?? '').trim();
-  if (!raw) return null;
-  if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return raw;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 const HERO_SLIDES = [
   {
@@ -71,9 +54,7 @@ export function PublicLandingPage({
   language,
   onSelectLanguage,
   onNavigateSignIn,
-  onNavigateRequestAccess,
 }: PublicLandingPageProps) {
-  const demoUrl = getSafeDemoUrl();
   const shouldReduceMotion = useReducedMotion();
 
   const [scrolled, setScrolled] = useState(false);
@@ -164,13 +145,13 @@ export function PublicLandingPage({
   ];
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#090909] flex flex-col pb-20 md:pb-0">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#0A0A0A] flex flex-col pb-20 md:pb-0">
       {/* Compact Sticky Navigation Bar */}
       <header
         className={`fixed top-0 inset-x-0 z-40 transition-colors duration-200 ${
           scrolled || mobileMenuOpen
-            ? 'bg-[#090909]/95 backdrop-blur-md border-b border-white/15'
-            : 'bg-[#090909]/70 backdrop-blur-sm border-b border-white/10'
+            ? 'bg-[#0A0A0A]/95 backdrop-blur-md border-b border-white/15'
+            : 'bg-[#0A0A0A]/70 backdrop-blur-sm border-b border-white/10'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-[72px] flex items-center justify-between gap-3">
@@ -180,7 +161,7 @@ export function PublicLandingPage({
               e.preventDefault();
               handleNavClick('#home');
             }}
-            className="inline-flex items-center min-h-[44px] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FFC400]"
+            className="inline-flex items-center min-h-[44px] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FFC800]"
           >
             <BrandLogo size="header" surface="dark" />
           </a>
@@ -198,12 +179,12 @@ export function PublicLandingPage({
                   e.preventDefault();
                   handleNavClick(item.href);
                 }}
-                className="relative py-2 text-sm font-medium text-neutral-300 hover:text-white transition-colors whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FFC400]"
+                className="relative py-2 text-sm font-medium text-neutral-300 hover:text-white transition-colors whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FFC800]"
               >
                 <span>{item.label}</span>
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 h-[2px] bg-[#FFC400] scale-x-0 group-hover:scale-x-100 transition-transform duration-200 origin-left"
+                  className="absolute inset-x-0 bottom-0 h-[2px] bg-[#FFC800] scale-x-0 group-hover:scale-x-100 transition-transform duration-200 origin-left"
                 />
               </a>
             ))}
@@ -222,7 +203,7 @@ export function PublicLandingPage({
                 aria-pressed={language === 'am'}
                 className={`min-h-[40px] min-w-[42px] px-2.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   language === 'am'
-                    ? 'bg-[#FFC400] text-[#090909]'
+                    ? 'bg-[#FFC800] text-[#0A0A0A]'
                     : 'text-white hover:bg-white/10'
                 }`}
               >
@@ -234,7 +215,7 @@ export function PublicLandingPage({
                 aria-pressed={language === 'en'}
                 className={`min-h-[40px] min-w-[42px] px-2.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   language === 'en'
-                    ? 'bg-[#FFC400] text-[#090909]'
+                    ? 'bg-[#FFC800] text-[#0A0A0A]'
                     : 'text-white hover:bg-white/10'
                 }`}
               >
@@ -245,17 +226,9 @@ export function PublicLandingPage({
             <button
               type="button"
               onClick={onNavigateSignIn}
-              className="hidden sm:inline-flex items-center justify-center min-h-[44px] px-3.5 rounded-lg text-sm font-semibold text-neutral-200 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex items-center justify-center min-h-[44px] px-5 rounded-lg bg-[#FFC800] text-[#0A0A0A] text-sm font-extrabold hover:bg-[#e6b400] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {tPublic(language, 'heroSignInCta')}
-            </button>
-
-            <button
-              type="button"
-              onClick={onNavigateRequestAccess}
-              className="hidden sm:inline-flex items-center justify-center min-h-[44px] px-5 rounded-lg bg-[#FFC400] text-[#090909] text-sm font-extrabold hover:bg-[#e8b300] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {tPublic(language, 'heroRequestAccessCta')}
             </button>
 
             {/* Mobile Hamburger Button */}
@@ -277,7 +250,7 @@ export function PublicLandingPage({
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-white/15 bg-[#090909] px-4 py-4 space-y-2.5">
+          <div className="lg:hidden border-t border-white/15 bg-[#0A0A0A] px-4 py-4 space-y-2.5">
             <nav aria-label="Mobile navigation" className="grid grid-cols-2 gap-2">
               {navItems.map((item) => (
                 <a
@@ -293,26 +266,16 @@ export function PublicLandingPage({
                 </a>
               ))}
             </nav>
-            <div className="pt-3 border-t border-white/10 grid grid-cols-2 gap-2.5">
+            <div className="pt-3 border-t border-white/10">
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   onNavigateSignIn();
                 }}
-                className="min-h-[46px] px-4 rounded-lg border border-white/25 text-sm font-semibold text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="w-full min-h-[46px] px-4 rounded-lg bg-[#FFC800] text-sm font-extrabold text-[#0A0A0A] hover:bg-[#e6b400] transition-colors cursor-pointer"
               >
                 {tPublic(language, 'heroSignInCta')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onNavigateRequestAccess();
-                }}
-                className="min-h-[46px] px-4 rounded-lg bg-[#FFC400] text-sm font-extrabold text-[#090909] hover:bg-[#e8b300] transition-colors cursor-pointer"
-              >
-                {tPublic(language, 'heroRequestAccessCta')}
               </button>
             </div>
           </div>
@@ -324,7 +287,7 @@ export function PublicLandingPage({
         <section
           id="home"
           ref={heroRef}
-          className="relative min-h-[100svh] lg:h-[100svh] lg:min-h-[680px] lg:max-h-[960px] flex flex-col justify-between bg-[#090909] text-white overflow-hidden pt-16 sm:pt-[72px]"
+          className="relative min-h-[100svh] lg:h-[100svh] lg:min-h-[680px] lg:max-h-[960px] flex flex-col justify-between bg-[#0A0A0A] text-white overflow-hidden pt-16 sm:pt-[72px]"
         >
           {/* 3-Photo Scrolling Industrial Background */}
           <motion.div
@@ -357,15 +320,15 @@ export function PublicLandingPage({
           {/* Layered Contrast Scrims & Subtle Yellow Accent Lighting */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#090909]/95 via-[#090909]/80 to-[#090909]/45 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/95 via-[#0A0A0A]/80 to-[#0A0A0A]/45 pointer-events-none"
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#090909] via-[#090909]/25 to-[#090909]/50 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/25 to-[#0A0A0A]/50 pointer-events-none"
           />
           <div
             aria-hidden="true"
-            className="absolute -bottom-32 -left-24 w-[480px] h-[480px] rounded-full bg-[#FFC400]/12 blur-3xl pointer-events-none"
+            className="absolute -bottom-32 -left-24 w-[480px] h-[480px] rounded-full bg-[#FFC800]/12 blur-3xl pointer-events-none"
           />
 
           {/* Spacer top for vertical centering on desktop */}
@@ -385,10 +348,10 @@ export function PublicLandingPage({
                   initial={shouldReduceMotion ? false : { scaleX: 0 }}
                   animate={{ scaleX: 1 }}
                   transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                  className="w-8 sm:w-10 h-[2px] bg-[#FFC400] origin-left shrink-0"
+                  className="w-8 sm:w-10 h-[2px] bg-[#FFC800] origin-left shrink-0"
                   aria-hidden="true"
                 />
-                <span className="text-sm sm:text-base font-bold tracking-[0.06em] text-[#FFC400]">
+                <span className="text-sm sm:text-base font-bold tracking-[0.06em] text-[#FFC800]">
                   {tPublic(language, 'heroKicker')}
                 </span>
               </div>
@@ -406,36 +369,16 @@ export function PublicLandingPage({
                 {tPublic(language, 'heroSubtitle')}
               </p>
 
-              {/* Two Clear Action Buttons */}
+              {/* Single Clear Action Button: Sign in */}
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3.5 pt-2">
                 <button
                   type="button"
-                  onClick={onNavigateRequestAccess}
-                  className="inline-flex items-center justify-center gap-2.5 min-h-[52px] px-7 sm:px-8 py-3.5 rounded-lg bg-[#FFC400] text-[#090909] text-base font-extrabold hover:bg-[#e8b300] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={onNavigateSignIn}
+                  className="inline-flex items-center justify-center gap-2.5 min-h-[52px] px-8 py-3.5 rounded-lg bg-[#FFC800] text-[#0A0A0A] text-base font-extrabold hover:bg-[#e6b400] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <span>{tPublic(language, 'heroRequestAccessCta')}</span>
+                  <span>{tPublic(language, 'heroSignInCta')}</span>
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
-
-                <a
-                  href="#platform"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    handleNavClick('#platform');
-                  }}
-                  className="inline-flex items-center justify-center gap-2 min-h-[52px] px-7 py-3.5 rounded-lg border border-white/35 bg-[#151515]/85 text-white text-base font-semibold hover:bg-white/15 hover:border-white/60 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <span>{tPublic(language, 'heroExploreCta')}</span>
-                </a>
-
-                {demoUrl && (
-                  <a
-                    href={demoUrl}
-                    className="inline-flex items-center justify-center gap-2 min-h-[52px] px-6 py-3.5 rounded-lg border border-[#FFC400]/60 text-[#FFC400] text-base font-semibold hover:bg-[#FFC400]/10 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>{tPublic(language, 'heroTryDemoCta')}</span>
-                  </a>
-                )}
               </div>
 
               <p className="pt-1 text-sm text-neutral-300">
@@ -452,7 +395,7 @@ export function PublicLandingPage({
                 e.preventDefault();
                 handleNavClick('#features');
               }}
-              className="inline-flex items-center gap-2 py-2 rounded-lg text-xs sm:text-sm font-medium text-neutral-300 hover:text-[#FFC400] transition-colors"
+              className="inline-flex items-center gap-2 py-2 rounded-lg text-xs sm:text-sm font-medium text-neutral-300 hover:text-[#FFC800] transition-colors"
             >
               <span>{tPublic(language, 'heroScrollHint')}</span>
               <motion.span
@@ -478,7 +421,7 @@ export function PublicLandingPage({
                   >
                     <span
                       className={`block h-[3px] transition-all duration-300 ${
-                        isActive ? 'w-9 bg-[#FFC400]' : 'w-5 bg-white/35 hover:bg-white/60'
+                        isActive ? 'w-9 bg-[#FFC800]' : 'w-5 bg-white/35 hover:bg-white/60'
                       }`}
                     />
                   </button>
@@ -489,7 +432,7 @@ export function PublicLandingPage({
         </section>
 
         {/* 2. STREAMLINED CAPABILITIES — Fewer, More Meaningful Sections */}
-        <section id="features" className="bg-[#F5F5F3] text-[#090909] py-16 sm:py-24 lg:py-28">
+        <section id="features" className="bg-[#F5F5F3] text-[#0A0A0A] py-16 sm:py-24 lg:py-28">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16">
             {/* Section Title */}
             <motion.div
@@ -500,12 +443,12 @@ export function PublicLandingPage({
               className="max-w-3xl space-y-4"
             >
               <div className="flex items-center gap-3">
-                <span className="w-8 h-[2px] bg-[#090909]" aria-hidden="true" />
+                <span className="w-8 h-[2px] bg-[#0A0A0A]" aria-hidden="true" />
                 <span className="text-xs sm:text-sm font-bold tracking-[0.14em] text-[#7A5900] uppercase">
                   {tPublic(language, 'featuresEyebrow')}
                 </span>
               </div>
-              <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.2] text-[#090909]">
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.2] text-[#0A0A0A]">
                 {tPublic(language, 'featuresSectionTitle')}
               </h2>
               <p className="text-base sm:text-lg text-neutral-700 leading-relaxed max-w-2xl">
@@ -521,7 +464,7 @@ export function PublicLandingPage({
               transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
               className="grid grid-cols-1 lg:grid-cols-12 items-stretch rounded-2xl overflow-hidden border border-neutral-200 bg-white"
             >
-              <div className="lg:col-span-6 relative min-h-[250px] sm:min-h-[340px] lg:min-h-full overflow-hidden bg-[#090909] group">
+              <div className="lg:col-span-6 relative min-h-[250px] sm:min-h-[340px] lg:min-h-full overflow-hidden bg-[#0A0A0A] group">
                 <ResilientImage
                   src="/src/assets/images/dashboard_industrial_bay_bg_1797327225112.jpg"
                   alt="Generator and solar water pump warehouse bay"
@@ -530,7 +473,7 @@ export function PublicLandingPage({
                 />
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-[#090909]/60 via-transparent to-transparent pointer-events-none"
+                  className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/60 via-transparent to-transparent pointer-events-none"
                 />
               </div>
 
@@ -540,7 +483,7 @@ export function PublicLandingPage({
                     <Hash className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{tPublic(language, 'featSerialTag')}</span>
                   </div>
-                  <h3 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#090909] leading-[1.25]">
+                  <h3 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A0A0A] leading-[1.25]">
                     {tPublic(language, 'featSerialTitle')}
                   </h3>
                   <p className="text-base text-neutral-700 leading-relaxed">
@@ -553,7 +496,7 @@ export function PublicLandingPage({
                     <Truck className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{tPublic(language, 'featDeliveryTag')}</span>
                   </div>
-                  <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#090909] leading-[1.25]">
+                  <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#0A0A0A] leading-[1.25]">
                     {tPublic(language, 'featDeliveryTitle')}
                   </h3>
                   <p className="text-base text-neutral-700 leading-relaxed">
@@ -570,7 +513,7 @@ export function PublicLandingPage({
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.15 }}
                 transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                className="lg:col-span-6 rounded-2xl overflow-hidden bg-[#090909] text-white border border-neutral-800 flex flex-col"
+                className="lg:col-span-6 rounded-2xl overflow-hidden bg-[#0A0A0A] text-white border border-neutral-800 flex flex-col"
               >
                 <div className="relative h-60 sm:h-72 overflow-hidden group">
                   <ResilientImage
@@ -581,11 +524,11 @@ export function PublicLandingPage({
                   />
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-[#090909] via-[#090909]/25 to-transparent pointer-events-none"
+                    className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/25 to-transparent pointer-events-none"
                   />
                 </div>
                 <div className="p-6 sm:p-9 flex-1 flex flex-col justify-center space-y-3.5">
-                  <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold tracking-[0.08em] text-[#FFC400] uppercase">
+                  <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold tracking-[0.08em] text-[#FFC800] uppercase">
                     <Ship className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{tPublic(language, 'featImportTag')}</span>
                   </div>
@@ -603,7 +546,7 @@ export function PublicLandingPage({
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.15 }}
                 transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-                className="lg:col-span-6 rounded-2xl overflow-hidden bg-white text-[#090909] border border-neutral-200 flex flex-col"
+                className="lg:col-span-6 rounded-2xl overflow-hidden bg-white text-[#0A0A0A] border border-neutral-200 flex flex-col"
               >
                 <div className="relative h-60 sm:h-72 overflow-hidden group">
                   <ResilientImage
@@ -622,7 +565,7 @@ export function PublicLandingPage({
                     <FileCheck2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{tPublic(language, 'featSalesTag')}</span>
                   </div>
-                  <h3 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#090909] leading-[1.25]">
+                  <h3 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A0A0A] leading-[1.25]">
                     {tPublic(language, 'featSalesTitle')}
                   </h3>
                   <p className="text-base text-neutral-700 leading-relaxed">
@@ -638,7 +581,7 @@ export function PublicLandingPage({
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.15 }}
               transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-              className="relative rounded-2xl overflow-hidden bg-[#090909] text-white border border-neutral-800"
+              className="relative rounded-2xl overflow-hidden bg-[#0A0A0A] text-white border border-neutral-800"
             >
               <ResilientImage
                 src="/src/assets/images/warehouse_bay_operations_1797445565839.jpg"
@@ -648,12 +591,12 @@ export function PublicLandingPage({
               />
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-[#090909]/95 via-[#090909]/88 to-[#090909]/75 pointer-events-none"
+                className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/95 via-[#0A0A0A]/88 to-[#0A0A0A]/75 pointer-events-none"
               />
 
               <div className="relative z-10 p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
                 <div className="lg:col-span-6 space-y-3.5">
-                  <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold tracking-[0.08em] text-[#FFC400] uppercase">
+                  <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold tracking-[0.08em] text-[#FFC800] uppercase">
                     <Calculator className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{tPublic(language, 'featAccountingTag')}</span>
                   </div>
@@ -666,7 +609,7 @@ export function PublicLandingPage({
                 </div>
 
                 <div className="lg:col-span-6 pt-6 lg:pt-0 border-t lg:border-t-0 lg:border-l border-white/15 lg:pl-10 space-y-3.5">
-                  <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold tracking-[0.08em] text-[#FFC400] uppercase">
+                  <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold tracking-[0.08em] text-[#FFC800] uppercase">
                     <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{tPublic(language, 'featReportsTag')}</span>
                   </div>
@@ -688,7 +631,7 @@ export function PublicLandingPage({
         {/* 4. HOW IT WORKS — Clean 3-Step Workflow */}
         <section
           id="how-it-works"
-          className="bg-[#F5F5F3] text-[#090909] py-16 sm:py-24 lg:py-28 border-t border-neutral-200"
+          className="bg-[#F5F5F3] text-[#0A0A0A] py-16 sm:py-24 lg:py-28 border-t border-neutral-200"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-14">
             <motion.div
@@ -699,12 +642,12 @@ export function PublicLandingPage({
               className="max-w-2xl space-y-4"
             >
               <div className="flex items-center gap-3">
-                <span className="w-8 h-[2px] bg-[#090909]" aria-hidden="true" />
+                <span className="w-8 h-[2px] bg-[#0A0A0A]" aria-hidden="true" />
                 <span className="text-xs sm:text-sm font-bold tracking-[0.14em] text-[#7A5900] uppercase">
                   {tPublic(language, 'howItWorksEyebrow')}
                 </span>
               </div>
-              <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.2] text-[#090909]">
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.2] text-[#0A0A0A]">
                 {tPublic(language, 'howItWorksTitle')}
               </h2>
               <p className="text-base sm:text-lg text-neutral-700 leading-relaxed">
@@ -724,7 +667,7 @@ export function PublicLandingPage({
                 whileInView={{ scaleX: 1 }}
                 viewport={{ once: true, amount: 0.4 }}
                 transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-                className="hidden md:block absolute top-7 left-8 right-8 h-[2px] bg-[#FFC400] origin-left"
+                className="hidden md:block absolute top-7 left-8 right-8 h-[2px] bg-[#FFC800] origin-left"
               />
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative">
@@ -748,7 +691,7 @@ export function PublicLandingPage({
                       />
                     )}
 
-                    <div className="absolute left-0 top-0 md:relative md:mb-6 w-9 h-9 md:w-14 md:h-14 rounded-xl bg-[#090909] text-[#FFC400] font-mono tabular-nums text-xs md:text-sm font-bold flex items-center justify-center border border-neutral-800 z-10">
+                    <div className="absolute left-0 top-0 md:relative md:mb-6 w-9 h-9 md:w-14 md:h-14 rounded-xl bg-[#0A0A0A] text-[#FFC800] font-mono tabular-nums text-xs md:text-sm font-bold flex items-center justify-center border border-neutral-800 z-10">
                       0{index + 1}
                     </div>
 
@@ -756,7 +699,7 @@ export function PublicLandingPage({
                       <p className="text-xs sm:text-sm font-bold tracking-[0.12em] text-[#7A5900] uppercase">
                         {step.code}
                       </p>
-                      <h3 className="font-display text-xl font-bold text-[#090909] leading-snug">
+                      <h3 className="font-display text-xl font-bold text-[#0A0A0A] leading-snug">
                         {step.title}
                       </h3>
                       <p className="text-base text-neutral-700 leading-relaxed">{step.desc}</p>
@@ -771,7 +714,7 @@ export function PublicLandingPage({
         {/* 5. SECURITY & ACCESS CONTROL — Focused Governance + Interactive Role Inspector */}
         <section
           id="security"
-          className="bg-[#090909] text-white py-16 sm:py-24 lg:py-28 border-t border-white/10"
+          className="bg-[#0A0A0A] text-white py-16 sm:py-24 lg:py-28 border-t border-white/10"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-14">
             <motion.div
@@ -782,8 +725,8 @@ export function PublicLandingPage({
               className="max-w-3xl space-y-4"
             >
               <div className="flex items-center gap-3">
-                <span className="w-8 h-[2px] bg-[#FFC400]" aria-hidden="true" />
-                <span className="text-xs sm:text-sm font-bold tracking-[0.14em] text-[#FFC400] uppercase">
+                <span className="w-8 h-[2px] bg-[#FFC800]" aria-hidden="true" />
+                <span className="text-xs sm:text-sm font-bold tracking-[0.14em] text-[#FFC800] uppercase">
                   {tPublic(language, 'securityEyebrow')}
                 </span>
               </div>
@@ -813,7 +756,7 @@ export function PublicLandingPage({
                     className="rounded-2xl border border-white/15 bg-[#151515] p-6 sm:p-7 space-y-3 hover:border-white/30 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <Icon className="w-5 h-5 text-[#FFC400] shrink-0" aria-hidden="true" />
+                      <Icon className="w-5 h-5 text-[#FFC800] shrink-0" aria-hidden="true" />
                       <h3 className="font-display text-xl font-bold text-white leading-snug">
                         {item.title}
                       </h3>
@@ -829,7 +772,7 @@ export function PublicLandingPage({
         </section>
 
         {/* 6. FINAL CALL TO ACTION */}
-        <section className="relative bg-[#090909] text-white overflow-hidden border-t border-white/10">
+        <section className="relative bg-[#0A0A0A] text-white overflow-hidden border-t border-white/10">
           <ResilientImage
             src="/src/assets/images/cta_power_station_dusk_1797445567279.jpg"
             alt="Industrial power and equipment facility at dusk"
@@ -838,11 +781,11 @@ export function PublicLandingPage({
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#090909]/95 via-[#090909]/80 to-[#090909]/70 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/95 via-[#0A0A0A]/80 to-[#0A0A0A]/70 pointer-events-none"
           />
 
           <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 lg:py-32 text-center space-y-6">
-            <p className="text-xs sm:text-sm font-bold tracking-[0.16em] text-[#FFC400] uppercase">
+            <p className="text-xs sm:text-sm font-bold tracking-[0.16em] text-[#FFC800] uppercase">
               {tPublic(language, 'ctaEyebrow')}
             </p>
             <h2
@@ -858,10 +801,10 @@ export function PublicLandingPage({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-4 pt-3 max-w-md sm:max-w-none mx-auto">
               <button
                 type="button"
-                onClick={onNavigateRequestAccess}
-                className="inline-flex items-center justify-center gap-2.5 min-h-[52px] px-8 py-3.5 rounded-lg bg-[#FFC400] text-[#090909] text-base font-extrabold hover:bg-[#e8b300] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={onNavigateSignIn}
+                className="inline-flex items-center justify-center gap-2.5 min-h-[52px] px-8 py-3.5 rounded-lg bg-[#FFC800] text-[#0A0A0A] text-base font-extrabold hover:bg-[#e6b400] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span>{tPublic(language, 'ctaPrimaryButton')}</span>
+                <span>{tPublic(language, 'heroSignInCta')}</span>
                 <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
               </button>
 
@@ -869,7 +812,7 @@ export function PublicLandingPage({
                 href={BEU_TECH_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 min-h-[52px] px-6 py-3.5 rounded-lg border border-white/30 bg-[#090909]/75 text-white text-base font-semibold hover:bg-white/15 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[52px] px-6 py-3.5 rounded-lg border border-white/30 bg-[#0A0A0A]/75 text-white text-base font-semibold hover:bg-white/15 transition-colors whitespace-nowrap shrink-0"
               >
                 <span>{tPublic(language, 'ctaDeveloperLink')}</span>
                 <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -882,7 +825,7 @@ export function PublicLandingPage({
       {/* 7. CLEAN DARK FOOTER */}
       <footer
         id="contact"
-        className="bg-[#090909] text-white border-t border-white/15 py-14 lg:py-16"
+        className="bg-[#0A0A0A] text-white border-t border-white/15 py-14 lg:py-16"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-10">
@@ -902,7 +845,7 @@ export function PublicLandingPage({
 
             {/* Product Links */}
             <div className="md:col-span-3 space-y-3">
-              <h3 className="text-xs sm:text-sm font-bold tracking-[0.14em] text-[#FFC400] uppercase">
+              <h3 className="text-xs sm:text-sm font-bold tracking-[0.14em] text-[#FFC800] uppercase">
                 {tPublic(language, 'footerProductHeading')}
               </h3>
               <ul className="space-y-2.5 text-sm sm:text-base text-neutral-300">
@@ -945,15 +888,6 @@ export function PublicLandingPage({
                 <li>
                   <button
                     type="button"
-                    onClick={onNavigateRequestAccess}
-                    className="hover:text-white transition-colors cursor-pointer"
-                  >
-                    {tPublic(language, 'heroRequestAccessCta')}
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
                     onClick={onNavigateSignIn}
                     className="hover:text-white transition-colors cursor-pointer"
                   >
@@ -965,7 +899,7 @@ export function PublicLandingPage({
 
             {/* Developer Info (BEU Tech) */}
             <div className="md:col-span-4 space-y-3">
-              <h3 className="text-xs sm:text-sm font-bold tracking-[0.14em] text-[#FFC400] uppercase">
+              <h3 className="text-xs sm:text-sm font-bold tracking-[0.14em] text-[#FFC800] uppercase">
                 {tPublic(language, 'footerDeveloperHeading')}
               </h3>
               <div className="space-y-2.5 text-sm sm:text-base text-neutral-300">
@@ -978,7 +912,7 @@ export function PublicLandingPage({
                     href={BEU_TECH_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[#FFC400] hover:underline font-medium"
+                    className="inline-flex items-center gap-1 text-[#FFC800] hover:underline font-medium"
                   >
                     <span>{tPublic(language, 'footerWebsiteLabel')}</span>
                     <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
@@ -1013,19 +947,12 @@ export function PublicLandingPage({
       </footer>
 
       {/* Mobile Sticky Bottom CTA Bar (< 768px) */}
-      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-[#090909]/95 border-t border-white/15 px-3 py-2 backdrop-blur-sm">
-        <div className="grid grid-cols-2 gap-2.5 max-w-md mx-auto">
-          <button
-            type="button"
-            onClick={onNavigateRequestAccess}
-            className="min-h-[46px] px-3 py-2 rounded-lg bg-[#FFC400] text-[#090909] text-sm font-extrabold hover:bg-[#e8b300] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            {tPublic(language, 'heroRequestAccessCta')}
-          </button>
+      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-[#0A0A0A]/95 border-t border-white/15 px-3 py-2 backdrop-blur-sm">
+        <div className="max-w-md mx-auto">
           <button
             type="button"
             onClick={onNavigateSignIn}
-            className="min-h-[46px] px-3 py-2 rounded-lg border border-white/30 bg-white/10 text-white text-sm font-bold hover:bg-white/20 transition-colors whitespace-nowrap cursor-pointer"
+            className="w-full min-h-[46px] px-4 py-2 rounded-lg bg-[#FFC800] text-[#0A0A0A] text-sm font-extrabold hover:bg-[#e6b400] transition-colors whitespace-nowrap cursor-pointer"
           >
             {tPublic(language, 'heroSignInCta')}
           </button>

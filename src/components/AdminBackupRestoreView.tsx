@@ -335,7 +335,7 @@ export function AdminBackupRestoreView({
       setCleanupResult(res);
       await Promise.all([refreshMonitorAndCleanup(), onDataMutated()]);
       setNoticeMsg(
-        `Cleanup complete: ${res.deletedDraftsOrCancelled} stale/test drafts, ${res.deletedLoginAttempts} old login attempts, ${res.deletedRejectedAccessRequests} rejected requests, ${res.deletedTempFiles} temp files removed.`,
+        `Cleanup complete: ${res.deletedDraftsOrCancelled} stale/test drafts, ${res.deletedLoginAttempts} old login attempts, ${res.deletedTempFiles} temp files removed.`,
       );
     } catch (err) {
       setErrorMsg(formatPhase2Error(err, language));
@@ -886,12 +886,6 @@ export function AdminBackupRestoreView({
                   {formatInteger(cleanupPreview.tempStorageFiles)}
                 </span>
               </div>
-              <div className="py-2.5 flex justify-between">
-                <span>{t(language, 'cleanupRejectedRequestsLabel')}</span>
-                <span className="font-mono font-bold">
-                  {formatInteger(cleanupPreview.expiredRejectedAccessRequests)}
-                </span>
-              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -917,7 +911,6 @@ export function AdminBackupRestoreView({
               <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-200 text-xs font-mono">
                 Deleted: {cleanupResult.deletedDraftsOrCancelled} drafts ·{' '}
                 {cleanupResult.deletedLoginAttempts} login attempts ·{' '}
-                {cleanupResult.deletedRejectedAccessRequests} rejected requests ·{' '}
                 {cleanupResult.deletedTempFiles} temp files
               </div>
             )}

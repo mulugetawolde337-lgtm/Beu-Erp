@@ -169,13 +169,13 @@ test('resolves single-use setup and public entry routes', () => {
   assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/setup' }), 'setup');
   assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/signin' }), 'signin');
   assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/login' }), 'signin');
-  assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/request-access' }), 'request_access');
+  assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/request-access' }), 'landing');
 
   // Configured organization -> setup is locked out even if visiting /setup
   assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/' }), 'landing');
   assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/setup' }), 'landing');
   assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/signin' }), 'signin');
-  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/request-access' }), 'request_access');
+  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/request-access' }), 'landing');
   assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: true, pathname: '/setup' }), 'app');
   assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: true, pathname: '/' }), 'app');
   assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: true, pathname: '/signin' }), 'app');

@@ -303,7 +303,7 @@ export function resolveEntryRoute(params: {
   orgConfigured: boolean;
   isAuthenticated: boolean;
   pathname: string;
-}): 'landing' | 'signin' | 'request_access' | 'setup' | 'app' {
+}): 'landing' | 'signin' | 'setup' | 'app' {
   const normalizedPath = params.pathname.replace(/\/+$/, '') || '/';
   if (params.isAuthenticated) {
     if (!params.orgConfigured && normalizedPath === '/setup') {
@@ -316,9 +316,6 @@ export function resolveEntryRoute(params: {
   }
   if (normalizedPath === '/signin' || normalizedPath === '/login') {
     return 'signin';
-  }
-  if (normalizedPath === '/request-access') {
-    return 'request_access';
   }
   return 'landing';
 }

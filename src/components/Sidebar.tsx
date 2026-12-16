@@ -1,4 +1,5 @@
 import {
+  Activity,
   LayoutDashboard,
   Package,
   Hash,
@@ -8,6 +9,7 @@ import {
   Ship,
   Receipt,
   Wallet,
+  Warehouse,
   Archive,
   Building2,
   Cloud,
@@ -21,6 +23,7 @@ import {
 import { ActiveView, CompanyProfile, Language, UserProfile, UserRole } from '../types/erp';
 import { t, translateEnumLabel, TranslationKey } from '../i18n/translations';
 import { RolePermissions } from '../utils/rbac';
+import { canViewOwnerActivityFeed } from '../utils/dashboardFormatters';
 import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
@@ -51,15 +54,12 @@ interface NavItem {
 
 const MAIN_NAV: NavItem[] = [
   { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
+  { id: 'stock_overview', labelKey: 'navStockOverview', icon: Warehouse },
   { id: 'inventory', labelKey: 'navInventory', icon: Package },
   { id: 'serials', labelKey: 'navSerials', icon: Hash },
   { id: 'warranty_service', labelKey: 'navWarrantyService', icon: Wrench },
   { id: 'movements', labelKey: 'navMovements', icon: ArrowLeftRight },
   { id: 'reports', labelKey: 'navReports', icon: FileBarChart },
-];
-
-const ADMIN_NAV: NavItem[] = [
-  { id: 'users', labelKey: 'navUsers', icon: Users },
 ];
 
 const COMMERCIAL_NAV: NavItem[] = [
@@ -88,11 +88,17 @@ export function Sidebar({
   permissions,
 }: SidebarProps) {
   const brandTitle = company.isConfigured ? company.companyName : t(language, 'brandName');
-  const visibleAdminNav = ADMIN_NAV.concat(
-    user.role === UserRole.SUPER_ADMIN
-      ? [{ id: 'admin_backup', labelKey: 'navBackup', icon: Archive }]
-      : [],
-  );
+  const visibleAdminNav: NavItem[] = [
+    ...(canViewOwnerActivityFeed(user.role)
+      ? [{ id: 'activity' as ActiveView, labelKey: 'navActivity' as TranslationKey, icon: Activity }]
+      : []),
+    ...(user.role === UserRole.SUPER_ADMIN || user.role === UserRole.GENERAL_MANAGER
+      ? [{ id: 'users' as ActiveView, labelKey: 'navUsers' as TranslationKey, icon: Users }]
+      : []),
+    ...(user.role === UserRole.SUPER_ADMIN
+      ? [{ id: 'admin_backup' as ActiveView, labelKey: 'navBackup' as TranslationKey, icon: Archive }]
+      : []),
+  ];
 
   const visibleCommercialNav = COMMERCIAL_NAV.filter((item) => {
     if (!permissions) return true;
@@ -117,12 +123,12 @@ export function Sidebar({
             }}
             className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer text-left ${
               active
-                ? 'bg-[#FACC15] text-[#0B0C0E] font-semibold'
+                ? 'bg-[#FFC800] text-[#0A0A0A] font-semibold'
                 : 'text-neutral-300 hover:bg-white/10 hover:text-white'
             }`}
           >
             <span className="flex items-center gap-3 min-w-0">
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#0B0C0E]' : 'text-neutral-400'}`} />
+              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#0A0A0A]' : 'text-neutral-400'}`} />
               <span className="truncate">{t(language, item.labelKey)}</span>
             </span>
           </button>
@@ -132,7 +138,7 @@ export function Sidebar({
   );
 
   const sidebarBody = (
-    <div className="flex flex-col h-full bg-[#0B0C0E] text-white w-[240px]">
+    <div className="flex flex-col h-full bg-[#0A0A0A] text-white w-[240px]">
       {/* Brand Block */}
       <div className="h-16 px-4 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -180,12 +186,14 @@ export function Sidebar({
           {renderNavList(MAIN_NAV)}
         </div>
 
-        <div>
-          <p className="px-3 mb-2 text-[11px] font-semibold text-neutral-400 tracking-wide">
-            {t(language, 'navAdmin')}
-          </p>
-          {renderNavList(visibleAdminNav)}
-        </div>
+        {visibleAdminNav.length > 0 && (
+          <div>
+            <p className="px-3 mb-2 text-[11px] font-semibold text-neutral-400 tracking-wide">
+              {t(language, 'navAdmin')}
+            </p>
+            {renderNavList(visibleAdminNav)}
+          </div>
+        )}
 
         {visibleCommercialNav.length > 0 && (
           <div>

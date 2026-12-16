@@ -25,7 +25,6 @@ interface SignInScreenProps {
   onSignIn: (email: string, password: string, rememberMe: boolean) => Promise<void>;
   onSendPasswordReset: (email: string) => Promise<void>;
   onNavigateHome?: () => void;
-  onNavigateRequestAccess?: () => void;
   signingIn: boolean;
   authError: string | null;
   onClearError: () => void;
@@ -45,7 +44,6 @@ export function SignInScreen({
   onSignIn,
   onSendPasswordReset,
   onNavigateHome,
-  onNavigateRequestAccess,
   signingIn,
   authError,
   onClearError,
@@ -122,9 +120,9 @@ export function SignInScreen({
     mode === 'login' ? t(language, 'signInDesc') : t(language, 'resetPasswordDesc');
 
   return (
-    <div className="min-h-screen bg-[#090909] text-white flex flex-col">
+    <div className="min-h-screen bg-[#0A0A0A] text-white flex flex-col">
       {/* Header */}
-      <header className="border-b border-white/15 bg-[#090909]/95 backdrop-blur-md shrink-0 sticky top-0 z-30">
+      <header className="border-b border-white/15 bg-[#0A0A0A]/95 backdrop-blur-md shrink-0 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {onNavigateHome ? (
@@ -147,11 +145,11 @@ export function SignInScreen({
             <span
               className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold ${
                 isLocalMode
-                  ? 'border-[#FFC400]/50 bg-[#FFC400]/10 text-[#FFC400]'
+                  ? 'border-[#FFC800]/50 bg-[#FFC800]/10 text-[#FFC800]'
                   : 'border-white/20 bg-white/5 text-neutral-200'
               }`}
             >
-              {isLocalMode ? <HardDrive className="w-3.5 h-3.5" /> : <Cloud className="w-3.5 h-3.5 text-[#FFC400]" />}
+              {isLocalMode ? <HardDrive className="w-3.5 h-3.5" /> : <Cloud className="w-3.5 h-3.5 text-[#FFC800]" />}
               <span>
                 {isLocalMode ? t(language, 'localWorkspaceBadge') : t(language, 'syncStatusCloud')}
               </span>
@@ -167,7 +165,7 @@ export function SignInScreen({
                 onClick={() => onSelectLanguage('am')}
                 aria-pressed={language === 'am'}
                 className={`min-h-[40px] min-w-[42px] px-2.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
-                  language === 'am' ? 'bg-[#FFC400] text-[#090909]' : 'text-white hover:bg-white/10'
+                  language === 'am' ? 'bg-[#FFC800] text-[#0A0A0A]' : 'text-white hover:bg-white/10'
                 }`}
               >
                 {t(language, 'langShortAm')}
@@ -177,7 +175,7 @@ export function SignInScreen({
                 onClick={() => onSelectLanguage('en')}
                 aria-pressed={language === 'en'}
                 className={`min-h-[40px] min-w-[42px] px-2.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
-                  language === 'en' ? 'bg-[#FFC400] text-[#090909]' : 'text-white hover:bg-white/10'
+                  language === 'en' ? 'bg-[#FFC800] text-[#0A0A0A]' : 'text-white hover:bg-white/10'
                 }`}
               >
                 {t(language, 'langShortEn')}
@@ -190,7 +188,7 @@ export function SignInScreen({
       {/* Main Split Stage */}
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 items-stretch">
         {/* Left Atmospheric Industrial Panel (Desktop) */}
-        <section className="hidden lg:flex lg:col-span-6 relative bg-[#090909] overflow-hidden border-r border-white/10 flex-col justify-between p-12 xl:p-16">
+        <section className="hidden lg:flex lg:col-span-6 relative bg-[#0A0A0A] overflow-hidden border-r border-white/10 flex-col justify-between p-12 xl:p-16">
           <ResilientImage
             src="/src/assets/images/auth_power_warehouse_bg_1797327224999.jpg"
             alt="Industrial diesel generator warehouse interior"
@@ -200,13 +198,13 @@ export function SignInScreen({
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#090909] via-[#090909]/82 to-[#090909]/65 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/82 to-[#0A0A0A]/65 pointer-events-none"
           />
 
           <div className="relative z-10 space-y-5 max-w-lg pt-4">
             <div className="flex items-center gap-3">
-              <span className="w-8 h-[2px] bg-[#FFC400]" aria-hidden="true" />
-              <span className="text-xs font-bold tracking-[0.18em] text-[#FFC400] uppercase">
+              <span className="w-8 h-[2px] bg-[#FFC800]" aria-hidden="true" />
+              <span className="text-xs font-bold tracking-[0.18em] text-[#FFC800] uppercase">
                 {tPublic(language, 'heroKicker')}
               </span>
             </div>
@@ -218,8 +216,8 @@ export function SignInScreen({
             </p>
           </div>
 
-          <div className="relative z-10 max-w-lg rounded-2xl border border-white/15 bg-[#090909]/80 backdrop-blur-md p-6 space-y-3">
-            <div className="flex items-center gap-2.5 text-xs font-bold tracking-[0.12em] text-[#FFC400] uppercase">
+          <div className="relative z-10 max-w-lg rounded-2xl border border-white/15 bg-[#0A0A0A]/80 backdrop-blur-md p-6 space-y-3">
+            <div className="flex items-center gap-2.5 text-xs font-bold tracking-[0.12em] text-[#FFC800] uppercase">
               <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{tPublic(language, 'secItem3Title')}</span>
             </div>
@@ -232,7 +230,7 @@ export function SignInScreen({
                 href={BEU_TECH_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-white hover:text-[#FFC400] transition-colors font-semibold"
+                className="inline-flex items-center gap-1 text-white hover:text-[#FFC800] transition-colors font-semibold"
               >
                 <span>{t(language, 'developedBy')}</span>
                 <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -243,12 +241,12 @@ export function SignInScreen({
 
         {/* Right Sign-In Form Surface */}
         <section className="lg:col-span-6 bg-[#151515] flex items-center justify-center px-4 sm:px-8 py-10 sm:py-14">
-          <div className="w-full max-w-[460px] bg-white text-[#090909] rounded-2xl border border-neutral-200 p-6 sm:p-9 shadow-2xl space-y-5">
+          <div className="w-full max-w-[460px] bg-white text-[#0A0A0A] rounded-2xl border border-neutral-200 p-6 sm:p-9 shadow-2xl space-y-5">
             {onNavigateHome && (
               <button
                 type="button"
                 onClick={onNavigateHome}
-                className="inline-flex items-center gap-2 min-h-[44px] text-xs sm:text-sm font-bold text-[#090909] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-2 min-h-[44px] text-xs sm:text-sm font-bold text-[#0A0A0A] hover:underline cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
                 <span>{t(language, 'navBackHome')}</span>
@@ -256,7 +254,7 @@ export function SignInScreen({
             )}
 
             <div>
-              <h1 className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#090909] break-words">
+              <h1 className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#0A0A0A] break-words">
                 {cardTitle}
               </h1>
               <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed break-words">
@@ -292,7 +290,7 @@ export function SignInScreen({
                 <div>
                   <label
                     htmlFor="login-email"
-                    className="block text-xs sm:text-sm font-bold text-[#090909] mb-1.5"
+                    className="block text-xs sm:text-sm font-bold text-[#0A0A0A] mb-1.5"
                   >
                     {t(language, 'identifierLabel')}
                   </label>
@@ -306,7 +304,7 @@ export function SignInScreen({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder={t(language, 'identifierPlaceholder')}
-                      className="w-full min-h-[48px] pl-10 pr-3.5 py-2.5 text-sm border border-neutral-300 rounded-lg bg-white text-[#090909] focus:outline-none focus:ring-2 focus:ring-[#FFC400] focus:border-[#090909]"
+                      className="w-full min-h-[48px] pl-10 pr-3.5 py-2.5 text-sm border border-neutral-300 rounded-lg bg-white text-[#0A0A0A] focus:outline-none focus:ring-2 focus:ring-[#FFC800] focus:border-[#0A0A0A]"
                     />
                   </div>
                 </div>
@@ -314,7 +312,7 @@ export function SignInScreen({
                 <div>
                   <label
                     htmlFor="login-password"
-                    className="block text-xs sm:text-sm font-bold text-[#090909] mb-1.5"
+                    className="block text-xs sm:text-sm font-bold text-[#0A0A0A] mb-1.5"
                   >
                     {t(language, 'passwordLabel')}
                   </label>
@@ -328,13 +326,13 @@ export function SignInScreen({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t(language, 'passwordPlaceholder')}
-                      className="w-full min-h-[48px] pl-10 pr-12 py-2.5 text-sm border border-neutral-300 rounded-lg bg-white text-[#090909] focus:outline-none focus:ring-2 focus:ring-[#FFC400] focus:border-[#090909]"
+                      className="w-full min-h-[48px] pl-10 pr-12 py-2.5 text-sm border border-neutral-300 rounded-lg bg-white text-[#0A0A0A] focus:outline-none focus:ring-2 focus:ring-[#FFC800] focus:border-[#0A0A0A]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? t(language, 'hidePassword') : t(language, 'showPassword')}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2.5 text-neutral-600 hover:text-[#090909] cursor-pointer"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2.5 text-neutral-600 hover:text-[#0A0A0A] cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -347,7 +345,7 @@ export function SignInScreen({
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 accent-[#090909] rounded"
+                      className="w-4 h-4 accent-[#0A0A0A] rounded"
                     />
                     <span>{t(language, 'rememberMe')}</span>
                   </label>
@@ -355,7 +353,7 @@ export function SignInScreen({
                   <button
                     type="button"
                     onClick={() => switchMode('forgot')}
-                    className="min-h-[44px] text-xs sm:text-sm font-bold text-[#090909] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[44px] text-xs sm:text-sm font-bold text-[#0A0A0A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {t(language, 'forgotPasswordLink')}
                   </button>
@@ -364,7 +362,7 @@ export function SignInScreen({
                 <button
                   type="submit"
                   disabled={signingIn}
-                  className="w-full min-h-[50px] mt-1 inline-flex items-center justify-center px-6 py-3 rounded-lg bg-[#FFC400] text-[#090909] font-extrabold text-sm sm:text-base hover:bg-[#e8b300] disabled:opacity-60 transition-colors cursor-pointer"
+                  className="w-full min-h-[50px] mt-1 inline-flex items-center justify-center px-6 py-3 rounded-lg bg-[#FFC800] text-[#0A0A0A] font-extrabold text-sm sm:text-base hover:bg-[#e6b400] disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   {signingIn ? t(language, 'signingIn') : t(language, 'signInButton')}
                 </button>
@@ -376,7 +374,7 @@ export function SignInScreen({
                 <div>
                   <label
                     htmlFor="reset-email"
-                    className="block text-xs sm:text-sm font-bold text-[#090909] mb-1.5"
+                    className="block text-xs sm:text-sm font-bold text-[#0A0A0A] mb-1.5"
                   >
                     {t(language, 'emailLabel')}
                   </label>
@@ -390,7 +388,7 @@ export function SignInScreen({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder={t(language, 'emailPlaceholder')}
-                      className="w-full min-h-[48px] pl-10 pr-3.5 py-2.5 text-sm border border-neutral-300 rounded-lg bg-white text-[#090909] focus:outline-none focus:ring-2 focus:ring-[#FFC400] focus:border-[#090909]"
+                      className="w-full min-h-[48px] pl-10 pr-3.5 py-2.5 text-sm border border-neutral-300 rounded-lg bg-white text-[#0A0A0A] focus:outline-none focus:ring-2 focus:ring-[#FFC800] focus:border-[#0A0A0A]"
                     />
                   </div>
                 </div>
@@ -398,7 +396,7 @@ export function SignInScreen({
                 <button
                   type="submit"
                   disabled={resetSending}
-                  className="w-full min-h-[50px] inline-flex items-center justify-center px-6 py-3 rounded-lg bg-[#FFC400] text-[#090909] font-extrabold text-sm hover:bg-[#e8b300] disabled:opacity-60 transition-colors cursor-pointer"
+                  className="w-full min-h-[50px] inline-flex items-center justify-center px-6 py-3 rounded-lg bg-[#FFC800] text-[#0A0A0A] font-extrabold text-sm hover:bg-[#e6b400] disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   {resetSending ? t(language, 'sendingReset') : t(language, 'sendResetButton')}
                 </button>
@@ -406,7 +404,7 @@ export function SignInScreen({
                 <button
                   type="button"
                   onClick={() => switchMode('login')}
-                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-neutral-300 text-xs sm:text-sm font-semibold text-[#090909] hover:bg-neutral-50 cursor-pointer"
+                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-neutral-300 text-xs sm:text-sm font-semibold text-[#0A0A0A] hover:bg-neutral-50 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>{t(language, 'backToSignIn')}</span>
@@ -414,19 +412,9 @@ export function SignInScreen({
               </form>
             )}
 
-            {/* Request Access CTA (replaces disabled self-signup) */}
-            {onNavigateRequestAccess && mode === 'login' && (
-              <div className="pt-4 border-t border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs sm:text-sm">
-                <span className="text-neutral-600">{t(language, 'restrictedAccessNote')}</span>
-                <button
-                  type="button"
-                  onClick={onNavigateRequestAccess}
-                  className="min-h-[44px] inline-flex items-center justify-center px-4 py-2 rounded-lg border border-[#090909] text-[#090909] font-bold hover:bg-neutral-100 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {t(language, 'heroRequestAccessCta')}
-                </button>
-              </div>
-            )}
+            <div className="pt-3 border-t border-neutral-200 text-xs text-neutral-600">
+              <span>{t(language, 'restrictedAccessNote')}</span>
+            </div>
 
             {/* Mode Switchers */}
             {(isLocalMode || (!isLocalMode && hasLocalWorkspace)) && (
@@ -435,7 +423,7 @@ export function SignInScreen({
                   <button
                     type="button"
                     onClick={onSwitchToCloudSignIn}
-                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-neutral-300 text-xs sm:text-sm font-semibold text-[#090909] hover:bg-neutral-50 transition-colors cursor-pointer"
+                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-neutral-300 text-xs sm:text-sm font-semibold text-[#0A0A0A] hover:bg-neutral-50 transition-colors cursor-pointer"
                   >
                     <Cloud className="w-4 h-4 text-emerald-700 shrink-0" />
                     <span>{t(language, 'switchToCloudLoginLink')}</span>
@@ -446,7 +434,7 @@ export function SignInScreen({
                   <button
                     type="button"
                     onClick={onSwitchToLocalMode}
-                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-neutral-300 text-xs sm:text-sm font-semibold text-[#090909] hover:bg-neutral-50 transition-colors cursor-pointer"
+                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-neutral-300 text-xs sm:text-sm font-semibold text-[#0A0A0A] hover:bg-neutral-50 transition-colors cursor-pointer"
                   >
                     <HardDrive className="w-4 h-4 text-amber-700 shrink-0" />
                     <span>{t(language, 'switchToLocalLoginLink')}</span>
@@ -463,13 +451,13 @@ export function SignInScreen({
       </main>
 
       {/* Footer */}
-      <footer className="px-4 sm:px-6 lg:px-8 py-5 border-t border-white/10 bg-[#090909] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-neutral-400 shrink-0">
+      <footer className="px-4 sm:px-6 lg:px-8 py-5 border-t border-white/10 bg-[#0A0A0A] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-neutral-400 shrink-0">
         <p>{t(language, 'loginFooterSupport')}</p>
         <a
           href={BEU_TECH_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="font-semibold text-white hover:text-[#FFC400] transition-colors inline-flex items-center gap-1"
+          className="font-semibold text-white hover:text-[#FFC800] transition-colors inline-flex items-center gap-1"
         >
           <span>{t(language, 'developedBy')}</span>
           <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />

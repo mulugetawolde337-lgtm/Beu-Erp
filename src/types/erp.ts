@@ -684,6 +684,9 @@ export interface WarrantyExpiryAlertPayload {
 
 export type ActiveView =
   | 'dashboard'
+  | 'dashboard_drilldown'
+  | 'activity'
+  | 'stock_overview'
   | 'inventory'
   | 'serials'
   | 'movements'
@@ -1065,22 +1068,188 @@ export interface LcExpiryAlertRecord {
   daysUntilExpiry: number;
 }
 
-export type AccessRequestStatus = 'pending' | 'approved' | 'rejected';
+export type DashboardPeriod = 'today' | 'week' | 'month' | 'year';
 
-export interface AccessRequestRecord {
-  id: string;
-  fullName: string;
-  phone: string;
-  phoneLast4: string;
-  email: string;
-  requestedDepartment: string;
-  message: string;
-  status: AccessRequestStatus;
-  createdAt: string;
-  decidedBy?: string;
-  decidedByName?: string;
-  decidedAt?: string;
-  decisionNote: string;
-  provisionedUserId?: string;
+export type DashboardDrilldownMetric =
+  | 'sales'
+  | 'profit'
+  | 'gross_profit'
+  | 'receivables'
+  | 'cash_bank'
+  | 'payables';
+
+export type ActivityCategory = 'sales' | 'stock' | 'money' | 'users' | 'settings';
+
+export type DashboardAttentionId =
+  | 'reconciliation_variance'
+  | 'discount_approval'
+  | 'overdue_receivables'
+  | 'low_stock'
+  | 'expiring_warranties'
+  | 'backup_overdue'
+  | 'database_size';
+
+export interface DashboardKpiPair {
+  current_etb: number;
+  previous_etb: number;
 }
+
+export interface DashboardReceivablesKpi extends DashboardKpiPair {
+  overdue_etb: number;
+  overdue_count: number;
+}
+
+export interface DashboardCashBankKpi extends DashboardKpiPair {
+  cash_etb: number;
+  bank_etb: number;
+}
+
+export interface DashboardPayablesKpi extends DashboardKpiPair {
+  merchandise_etb: number;
+  accrued_costs_etb: number;
+}
+
+export interface DashboardAttentionItem {
+  id: DashboardAttentionId;
+  severity: 'critical' | 'warning' | 'info';
+  count: number;
+  amount_etb: number;
+  target_view: ActiveView;
+}
+
+export interface DashboardTrendPoint {
+  bucket_key: string;
+  label: string;
+  net_sales_etb: number;
+  net_profit_etb: number;
+}
+
+export interface OwnerActivityEvent {
+  id: string;
+  actor_uid: string | null;
+  actor_name: string;
+  actor_role: string;
+  action: string;
+  category?: ActivityCategory;
+  entity_type: string;
+  entity_id: string | null;
+  summary: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface OwnerDashboardPayload {
+  scope: 'owner' | 'sales' | 'warehouse';
+  role: string;
+  period: DashboardPeriod;
+  current_start: string;
+  current_end: string;
+  previous_start: string;
+  previous_end: string;
+  kpis?: {
+    sales: DashboardKpiPair;
+    profit: DashboardKpiPair;
+    gross_profit: DashboardKpiPair;
+    receivables: DashboardReceivablesKpi;
+    cash_bank: DashboardCashBankKpi;
+    payables: DashboardPayablesKpi;
+  };
+  attention_items: DashboardAttentionItem[];
+  trend: DashboardTrendPoint[];
+  recent_activity: OwnerActivityEvent[];
+  sales_summary?: {
+    net_sales_etb: number;
+    open_receivables_etb: number;
+    overdue_count: number;
+    invoice_count: number;
+    open_quotations_count: number;
+    available_units: number;
+  };
+  warehouse_summary?: {
+    active_skus: number;
+    total_units_on_hand: number;
+    available_units: number;
+    reserved_units: number;
+    low_or_out_count: number;
+    pending_deliveries_count: number;
+    open_pos_count: number;
+  };
+}
+
+export interface DrilldownByCustomerRow {
+  customer_id: string;
+  customer_name: string;
+  invoice_count: number;
+  net_sales_etb: number;
+}
+
+export interface DrilldownByProductRow {
+  product_id: string;
+  product_name: string;
+  model_number: string;
+  quantity_sold: number;
+  net_sales_etb: number;
+}
+
+export interface DrilldownBySalespersonRow {
+  salesperson_uid: string | null;
+  salesperson_name: string;
+  invoice_count: number;
+  net_sales_etb: number;
+}
+
+export interface DrilldownAccountRow {
+  account_code: string;
+  account_name: string;
+  account_name_am?: string;
+  account_type: string;
+  amount_etb: number;
+}
+
+export interface DrilldownDocumentRow {
+  id: string;
+  doc_number: string;
+  doc_type: string;
+  doc_date: string;
+  party_name: string;
+  actor_name?: string;
+  net_amount_etb?: number;
+  total_amount_etb?: number;
+  paid_amount_etb?: number;
+  balance_due_etb?: number;
+  days_open?: number;
+  is_overdue?: boolean;
+  description?: string;
+  inflow_etb?: number;
+  outflow_etb?: number;
+  status?: string;
+}
+
+export interface DashboardDrilldownPayload {
+  metric: DashboardDrilldownMetric;
+  period: DashboardPeriod;
+  start_date: string;
+  end_date: string;
+  summary: Record<string, number>;
+  by_customer: DrilldownByCustomerRow[];
+  by_product: DrilldownByProductRow[];
+  by_salesperson: DrilldownBySalespersonRow[];
+  accounts: DrilldownAccountRow[];
+  documents: DrilldownDocumentRow[];
+}
+
+export interface ActivityFeedActor {
+  uid: string;
+  display_name: string;
+  role: string;
+}
+
+export interface ActivityFeedPayload {
+  chain_valid: boolean;
+  chain_total_rows: number;
+  chain_detail: string;
+  actors: ActivityFeedActor[];
+  events: OwnerActivityEvent[];
+}
+
 

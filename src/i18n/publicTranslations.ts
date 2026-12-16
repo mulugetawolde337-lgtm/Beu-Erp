@@ -135,9 +135,6 @@ export const PUBLIC_TRANSLATIONS = {
     heroSubtitle:
       'Manage your stock, orders, sales, money, and staff in one simple place.',
     heroSignInCta: 'Sign In',
-    heroRequestAccessCta: 'Request Access',
-    heroExploreCta: 'Explore the Platform',
-    heroTryDemoCta: 'Try Demo',
     heroScrollHint: 'Scroll to explore',
     heroTrustNote: 'Addis Ababa, Ethiopia · Developed by BEU Tech',
     heroPanelTitle: 'All-in-One Business System',
@@ -205,13 +202,13 @@ export const PUBLIC_TRANSLATIONS = {
     howItWorksSubtitle:
       'Three simple steps to get your team started safely.',
     step1Code: 'Step 01',
-    step1Title: 'Ask for Access',
+    step1Title: 'Admin Creates Your Account',
     step1Desc:
-      'Fill out the short access form with your name, phone number, and your role at the company.',
+      'Your Super Administrator sets up your personal account with your exact department role.',
     step2Code: 'Step 02',
-    step2Title: 'Admin Approves',
+    step2Title: 'Set Your Own Password',
     step2Desc:
-      'Your company administrator reviews your request and turns on your personal account.',
+      'Sign in once with your temporary password, set a private password, and verify two-step login if required.',
     step3Code: 'Step 03',
     step3Title: 'Start Working',
     step3Desc:
@@ -225,9 +222,9 @@ export const PUBLIC_TRANSLATIONS = {
     secItem1Title: 'Right Access for Each Job',
     secItem1Desc:
       'Sales staff see sales and stock. Warehouse staff see deliveries. Only managers and finance see costs and profits.',
-    secItem2Title: 'Approved Team Members Only',
+    secItem2Title: 'Administrator-Created Accounts Only',
     secItem2Desc:
-      'Nobody can sign up on their own. Only staff approved by the administrator can enter the system.',
+      'Public sign-up is disabled. Only staff accounts created by your administrator can enter the system.',
     secItem3Title: 'Clear History of Every Change',
     secItem3Desc:
       'Whenever someone adds stock, edits a price, or makes an invoice, the system records who did it and when.',
@@ -250,7 +247,7 @@ export const PUBLIC_TRANSLATIONS = {
     ctaTitle: 'Bring Your Whole Business Into One Place.',
     ctaSubtitle:
       'Keep your stock, sales, and accounts clear and simple with BEU ERP.',
-    ctaPrimaryButton: 'Request Access',
+    ctaPrimaryButton: 'Sign In',
     ctaDeveloperLink: 'Developed by BEU Tech',
 
     // Footer
@@ -293,9 +290,6 @@ export const PUBLIC_TRANSLATIONS = {
     heroSubtitle:
       'ክምችትዎን፣ ግዢዎን፣ ሽያጭዎን፣ ገንዘብዎን እና ሰራተኞችዎን በአንድ ቀላል ቦታ ያስተዳድሩ።',
     heroSignInCta: 'ግባ',
-    heroRequestAccessCta: 'መግቢያ ጠይቅ',
-    heroExploreCta: 'መድረኩን ይመልከቱ',
-    heroTryDemoCta: 'ማሳያ ይሞክሩ',
     heroScrollHint: 'ወደ ታች ይመልከቱ',
     heroTrustNote: 'አዲስ አበባ፣ ኢትዮጵያ · በ BEU Tech የበለጸገ',
     heroPanelTitle: 'ሁሉም በአንድ የንግድ ስርዓት',
@@ -363,13 +357,13 @@ export const PUBLIC_TRANSLATIONS = {
     howItWorksSubtitle:
       'ቡድንዎን በደህንነት ለማስጀመር ሶስት ቀላል ደረጃዎች።',
     step1Code: 'ደረጃ 01',
-    step1Title: 'መግቢያ ይጠይቁ',
+    step1Title: 'አስተዳዳሪ መለያ ይከፍታል',
     step1Desc:
-      'ስምዎን፣ ስልክ ቁጥርዎን እና የስራ ድርሻዎን በአጭር ቅጽ ውስጥ ያስገቡ።',
+      'ዋና አስተዳዳሪው በስራ ድርሻዎ መሰረት የግል መለያዎን ይፈጥርልዎታል።',
     step2Code: 'ደረጃ 02',
-    step2Title: 'አስተዳዳሪ ያጸድቃል',
+    step2Title: 'የግል የይለፍ ቃል ያዘጋጁ',
     step2Desc:
-      'የድርጅቱ አስተዳዳሪ ጥያቄዎን አይቶ የግል መለያዎን ይከፍትልዎታል።',
+      'በጊዜያዊ የይለፍ ቃል አንድ ጊዜ ገብተው የራስዎን የይለፍ ቃል ይቀይሩ እና አስፈላጊ ከሆነ MFA ያረጋግጡ።',
     step3Code: 'ደረጃ 03',
     step3Title: 'ስራዎን ይጀምሩ',
     step3Desc:
@@ -383,9 +377,9 @@ export const PUBLIC_TRANSLATIONS = {
     secItem1Title: 'ለእያንዳንዱ ስራ ትክክለኛ ፈቃድ',
     secItem1Desc:
       'ሻጮች ሽያጭን እና ክምችትን ያያሉ። የመጋዘን ሰራተኞች ርክክብን ያያሉ። ወጪና ትርፍን ስራ አስኪያጅና ሂሳብ ክፍል ብቻ ያያሉ።',
-    secItem2Title: 'የተፈቀደላቸው ሰራተኞች ብቻ',
+    secItem2Title: 'በአስተዳዳሪ የተከፈቱ መለያዎች ብቻ',
     secItem2Desc:
-      'ማንም በራሱ መመዝገብ አይችልም። አስተዳዳሪው የፈቀደላቸው ሰራተኞች ብቻ ወደ ስርዓቱ ይገባሉ።',
+      'በራስ መመዝገብ ዝግ ነው። አስተዳዳሪው የፈጠራቸው ሰራተኞች ብቻ ወደ ስርዓቱ ይገባሉ።',
     secItem3Title: 'የእያንዳንዱ ለውጥ ግልጽ ታሪክ',
     secItem3Desc:
       'ማንም ሰው እቃ ሲያስገባ፣ ዋጋ ሲቀይር ወይም ደረሰኝ ሲያወጣ ማን እና መቼ እንዳደረገው ይመዘገባል።',
@@ -408,7 +402,7 @@ export const PUBLIC_TRANSLATIONS = {
     ctaTitle: 'ሙሉ ንግድዎን በአንድ ቦታ ያዋህዱ።',
     ctaSubtitle:
       'ክምችትዎን፣ ሽያጭዎን እና ሂሳብዎን በBEU ERP ቀላል እና ግልጽ ያድርጉት።',
-    ctaPrimaryButton: 'መግቢያ ጠይቅ',
+    ctaPrimaryButton: 'ግባ',
     ctaDeveloperLink: 'በ BEU Tech የበለጸገ',
 
     // Footer

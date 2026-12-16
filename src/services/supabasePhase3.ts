@@ -84,7 +84,6 @@ export interface SafeCleanupPreview {
   testDrafts: number;
   oldLoginAttempts: number;
   tempStorageFiles: number;
-  expiredRejectedAccessRequests: number;
   protectedTables: string[];
 }
 
@@ -92,7 +91,6 @@ export interface SafeCleanupResult {
   deletedDraftsOrCancelled: number;
   deletedLoginAttempts: number;
   deletedTempFiles: number;
-  deletedRejectedAccessRequests: number;
 }
 
 export interface LegacyMigrationSourceData {
@@ -580,7 +578,6 @@ export async function previewSafeCleanupSupabase(): Promise<SafeCleanupPreview> 
     testDrafts: Number(res.test_drafts ?? 0),
     oldLoginAttempts: Number(res.old_login_attempts ?? 0),
     tempStorageFiles: Number(res.temp_storage_files ?? 0),
-    expiredRejectedAccessRequests: Number(res.expired_rejected_access_requests ?? 0),
     protectedTables: Array.isArray(res.protected_tables)
       ? res.protected_tables.map(String)
       : [],
@@ -599,7 +596,6 @@ export async function executeSafeCleanupSupabase(): Promise<SafeCleanupResult> {
     deletedDraftsOrCancelled: Number(res.deleted_drafts_or_cancelled ?? 0),
     deletedLoginAttempts: Number(res.deleted_login_attempts ?? 0),
     deletedTempFiles: Number(res.deleted_temp_files ?? 0),
-    deletedRejectedAccessRequests: Number(res.deleted_rejected_access_requests ?? 0),
   };
 }
 

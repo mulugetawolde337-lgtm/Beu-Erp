@@ -81,7 +81,7 @@ test('Auth error mapper normalizes login failures to generic non-enumerating mes
   assert.equal(mapSupabaseAuthError(new Error('MFA_REQUIRED')), 'errMfaRequired');
 });
 
-test('Entry route resolver keeps /setup locked after bootstrap and isolates public routes', () => {
+test('Entry route resolver keeps /setup locked after bootstrap and removes /request-access', () => {
   assert.equal(
     resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/' }),
     'landing',
@@ -100,7 +100,7 @@ test('Entry route resolver keeps /setup locked after bootstrap and isolates publ
   );
   assert.equal(
     resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/request-access' }),
-    'request_access',
+    'landing',
   );
   assert.equal(
     resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/setup' }),
@@ -112,56 +112,58 @@ test('Entry route resolver keeps /setup locked after bootstrap and isolates publ
   );
 });
 
-test('Public landing, signin, and request-access uphold brand, CSP, and anti-enumeration hygiene', () => {
+test('Simplified entry flow: single Sign In CTA, zero Request Access, forced password change before MFA', () => {
   const root = process.cwd();
   const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const indexCss = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
   const landing = fs.readFileSync(path.join(root, 'src/components/PublicLandingPage.tsx'), 'utf8');
-  const reqPage = fs.readFileSync(path.join(root, 'src/components/RequestAccessPage.tsx'), 'utf8');
   const signIn = fs.readFileSync(path.join(root, 'src/components/SignInScreen.tsx'), 'utf8');
+  const appShell = fs.readFileSync(path.join(root, 'src/components/AuthenticatedErpApp.tsx'), 'utf8');
   const serverTs = fs.readFileSync(path.join(root, 'server.ts'), 'utf8');
-  const mig020 = fs.readFileSync(
-    path.join(root, 'supabase/migrations/020_access_requests_and_security.sql'),
-    'utf8',
-  );
-  const edgeReq = fs.readFileSync(
-    path.join(root, 'supabase/functions/request-access/index.ts'),
+  const mig021 = fs.readFileSync(
+    path.join(root, 'supabase/migrations/021_simplify_entry_and_owner_dashboard.sql'),
     'utf8',
   );
 
-  // Default lang="am" & self-hosted fonts only (zero Google Fonts CDN)
+  // Request Access artifacts must be completely deleted
+  assert.equal(fs.existsSync(path.join(root, 'src/components/RequestAccessPage.tsx')), false);
+  assert.equal(fs.existsSync(path.join(root, 'supabase/functions/request-access/index.ts')), false);
+
+  // Default lang="am" & self-hosted fonts only (zero Google Fonts CDN or Turnstile)
   assert.match(indexHtml, /<html\s+lang="am"/);
   assert.doesNotMatch(indexHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
-  assert.doesNotMatch(serverTs, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  assert.doesNotMatch(serverTs, /fonts\.googleapis\.com|fonts\.gstatic\.com|challenges\.cloudflare\.com/);
   assert.match(indexCss, /@fontsource\/noto-sans-ethiopic/);
   assert.match(indexCss, /@fontsource\/plus-jakarta-sans/);
-  assert.match(serverTs, /https:\/\/challenges\.cloudflare\.com/);
 
-  // Brand colors, no stock photos, conditional VITE_DEMO_URL, mobile sticky bar, PWA button, BEU Tech identity
-  assert.match(landing, /#090909/);
-  assert.match(landing, /#FFC400/);
-  assert.match(landing, /VITE_DEMO_URL/);
+  // Brand colors, single Sign In CTA, no demo URL, no stock photos, BEU Tech identity
+  assert.match(landing, /#0A0A0A/);
+  assert.match(landing, /#FFC800/);
+  assert.match(landing, /heroSignInCta/);
+  assert.doesNotMatch(landing, /VITE_DEMO_URL|request-access|onNavigateRequestAccess/i);
   assert.match(landing, /PWAInstallButton/);
-  assert.match(landing, /md:hidden fixed inset-x-0 bottom-0/);
   assert.match(landing, /https:\/\/www\.beutech\.com\.et\//);
   assert.doesNotMatch(landing, /pexels|unsplash|info@beuerp\.et|\+251 11 000 0000/i);
-  assert.doesNotMatch(signIn, /tabSignUp|mode\s*===?\s*['"]signup['"]|Create Employee|signUpButton/i);
+  assert.doesNotMatch(
+    signIn,
+    /tabSignUp|mode\s*===?\s*['"]signup['"]|Create Employee|signUpButton|onNavigateRequestAccess|request-access/i,
+  );
 
   // Never link to /setup from public pages or sign-in
   assert.doesNotMatch(landing, /\/setup/);
-  assert.doesNotMatch(reqPage, /\/setup/);
   assert.doesNotMatch(signIn, /\/setup/);
 
-  // Request access includes honeypot + Turnstile verification + service-role Edge Function
-  assert.match(reqPage, /tabIndex=\{-1\}|autoComplete="off"/);
-  assert.match(reqPage, /challenges\.cloudflare\.com\/turnstile/);
-  assert.match(edgeReq, /siteverify/);
-  assert.match(edgeReq, /TURNSTILE_SECRET_KEY/);
-  assert.match(edgeReq, /submit_access_request_server/);
+  // Strict post-sign-in order: forced password change BEFORE MFA gate
+  const pwGateIdx = appShell.indexOf('if (userProfile.mustChangePassword)');
+  const mfaGateIdx = appShell.indexOf('if (supabaseEnabled && !isLocalMode && mfaGateRequired)');
+  assert.ok(pwGateIdx > 0, 'mustChangePassword gate missing in AuthenticatedErpApp');
+  assert.ok(mfaGateIdx > pwGateIdx, 'mustChangePassword must execute before mfaGateRequired');
 
-  // Migration 020 checks
-  assert.match(mig020, /CREATE TABLE IF NOT EXISTS public\.access_requests/);
-  assert.match(mig020, /encrypt_pii/);
-  assert.match(mig020, /SET search_path = ''/);
-  assert.match(mig020, /FORCE ROW LEVEL SECURITY/);
+  // Migration 021 drops access_requests & defines Owner Dashboard RPCs with SET search_path = ''
+  assert.match(mig021, /DROP TABLE IF EXISTS public\.access_requests CASCADE/);
+  assert.match(mig021, /DROP TABLE IF EXISTS public\.access_request_rate_limits CASCADE/);
+  assert.match(mig021, /CREATE OR REPLACE FUNCTION public\.get_owner_dashboard_server/);
+  assert.match(mig021, /CREATE OR REPLACE FUNCTION public\.get_dashboard_drilldown_server/);
+  assert.match(mig021, /CREATE OR REPLACE FUNCTION public\.list_activity_feed_server/);
+  assert.match(mig021, /SET search_path = ''/);
 });

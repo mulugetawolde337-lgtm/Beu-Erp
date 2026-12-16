@@ -67,12 +67,13 @@ import {
   writeLocalSessionUid,
 } from '../services/localErpDb';
 import {
-  AccessRequestRecord,
   ActiveView,
   AuditLog,
   CompanyProfile,
   Customer,
   CustomerType,
+  DashboardDrilldownMetric,
+  DashboardPeriod,
   DeliveryNoteRecord,
   ExpenseCategory,
   ExpenseRecord,
@@ -85,6 +86,7 @@ import {
   Language,
   LcExpiryAlertRecord,
   LedgerEntry,
+  OwnerDashboardPayload,
   PaymentMethod,
   Product,
   SaleDocType,
@@ -144,6 +146,9 @@ import { FirstTimeSetupWizard } from './FirstTimeSetupWizard';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { DashboardView } from './DashboardView';
+import { StockOverviewView } from './StockOverviewView';
+import { DashboardDrilldownView } from './DashboardDrilldownView';
+import { ActivityFeedView } from './ActivityFeedView';
 import { InventoryView } from './InventoryView';
 import { ProductFormModal } from './ProductFormModal';
 import { ProductDetailModal } from './ProductDetailModal';
@@ -158,12 +163,10 @@ import { FinanceAccountingView } from './FinanceAccountingView';
 import { WarrantyServiceDeliveryView } from './WarrantyServiceDeliveryView';
 import { AdminBackupRestoreView } from './AdminBackupRestoreView';
 import { PublicLandingPage } from './PublicLandingPage';
-import { RequestAccessPage } from './RequestAccessPage';
 import {
   bootstrapCompanyViaEdgeFunction,
   completeSupabasePasswordChange,
   createStaffViaEdgeFunction,
-  fetchAccessRequestsServer,
   fetchSupabaseAuditLogs,
   fetchSupabaseCompanyAndSettings,
   fetchSupabaseProfile,
@@ -171,7 +174,6 @@ import {
   fetchSupabaseWorkspaceBootStatus,
   getSupabaseMfaState,
   logSupabaseSecurityEvent,
-  rejectAccessRequestServer,
   resetStaffPasswordViaEdgeFunction,
   signInWithSupabaseIdentifier,
   signOutSupabase,
@@ -179,6 +181,12 @@ import {
   updateSupabaseUserLanguage,
   verifySupabaseAuditChain,
 } from '../services/supabaseAuth';
+import {
+  fetchOwnerDashboardSupabase,
+  invalidateDashboardCache,
+} from '../services/supabaseDashboard';
+import { buildLocalOwnerDashboard } from '../utils/localDashboardEngine';
+import { canViewOwnerActivityFeed } from '../utils/dashboardFormatters';
 import {
   approveSaleDiscountSupabase,
   createCustomerSupabase,
@@ -252,7 +260,6 @@ import {
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   CreateEmployeeModal,
-  type AccessRequestPrefill,
   type ExtendedCreateEmployeePayload,
 } from './CreateEmployeeModal';
 import { ChangePasswordModal } from './ChangePasswordModal';
@@ -305,13 +312,16 @@ export default function AuthenticatedErpApp({
   const [seeding, setSeeding] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeView, setActiveView] = useState<ActiveView>('dashboard');
+  const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriod>('month');
+  const [ownerDashboard, setOwnerDashboard] = useState<OwnerDashboardPayload | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [drilldownMetric, setDrilldownMetric] = useState<DashboardDrilldownMetric>('sales');
 
   const [products, setProducts] = useState<Product[]>([]);
   const [serialUnits, setSerialUnits] = useState<SerialUnit[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [usersDir, setUsersDir] = useState<UserProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
-  const [accessRequests, setAccessRequests] = useState<AccessRequestRecord[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [importOrders, setImportOrders] = useState<ImportOrder[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -330,8 +340,6 @@ export default function AuthenticatedErpApp({
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [stockOpProduct, setStockOpProduct] = useState<Product | null>(null);
   const [createEmployeeOpen, setCreateEmployeeOpen] = useState(false);
-  const [createEmployeePrefill, setCreateEmployeePrefill] =
-    useState<AccessRequestPrefill | null>(null);
   const [oneTimeCredentialHandoff, setOneTimeCredentialHandoff] =
     useState<OneTimeCredentialHandoff | null>(null);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
@@ -366,13 +374,10 @@ export default function AuthenticatedErpApp({
     }
   }, [orgConfigured, pathname, navigatePath]);
 
-  // Redirect signed-in users off /signin, /login, or /request-access straight into app
+  // Redirect signed-in users off /signin or /login straight into app
   useEffect(() => {
     const cleanPath = pathname.replace(/\/+$/, '') || '/';
-    if (
-      userProfile?.isActive &&
-      (cleanPath === '/signin' || cleanPath === '/login' || cleanPath === '/request-access')
-    ) {
+    if (userProfile?.isActive && (cleanPath === '/signin' || cleanPath === '/login')) {
       navigatePath('/', true);
     }
   }, [userProfile, pathname, navigatePath]);
@@ -403,6 +408,7 @@ export default function AuthenticatedErpApp({
       return;
     }
     setLoadingData(true);
+    invalidateDashboardCache();
     try {
       const perms = getPermissionsForRole(profile.role, profile.isActive);
       const [
@@ -413,7 +419,6 @@ export default function AuthenticatedErpApp({
         queuedDrafts,
         queuedClaims,
         queuedServices,
-        remoteAccessReqs,
       ] = await Promise.all([
         fetchSupabaseCompanyAndSettings(),
         fetchSupabaseCatalogWithStock(profile.role),
@@ -426,9 +431,6 @@ export default function AuthenticatedErpApp({
         loadOfflineServiceDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(
           () => [],
         ),
-        profile.role === UserRole.SUPER_ADMIN && perms.canManageUsers
-          ? fetchAccessRequestsServer().catch(() => [])
-          : Promise.resolve([]),
       ]);
 
       const [serials, salesBundle, remoteSuppliers, remoteExpenses, remoteLedger] =
@@ -479,7 +481,6 @@ export default function AuthenticatedErpApp({
       setSerialUnits(serials);
       setMovements(movs);
       setUsersDir(dir);
-      setAccessRequests(remoteAccessReqs);
       setSuppliers(remoteSuppliers);
       setImportOrders(remoteImportOrders);
       setCustomers(salesBundle.customers);
@@ -851,7 +852,7 @@ export default function AuthenticatedErpApp({
 
       setMfaGateRequired(false);
       setAuthReady(true);
-      if (profile.isActive) {
+      if (profile.isActive && !profile.mustChangePassword) {
         await refreshSupabaseData(profile);
       }
     };
@@ -1177,6 +1178,69 @@ export default function AuthenticatedErpApp({
     [serialUnits],
   );
 
+  // Load Owner / Role-scoped Dashboard payload cleanly (cached briefly on Supabase)
+  useEffect(() => {
+    if (!userProfile?.isActive || userProfile.mustChangePassword || mfaGateRequired) {
+      return;
+    }
+    let active = true;
+    const loadDashboard = async () => {
+      if (isLocalMode || !supabaseEnabled) {
+        const localPayload = buildLocalOwnerDashboard({
+          role: userProfile.role,
+          period: dashboardPeriod,
+          products,
+          serialUnits,
+          sales,
+          importOrders,
+          expenses,
+          financialSummary,
+          auditLogs,
+          warrantyAlerts: phase4Alerts,
+          lastBackupAt: financialSettings.lastBackupAt,
+        });
+        if (active) setOwnerDashboard(localPayload);
+        return;
+      }
+
+      setDashboardLoading(true);
+      try {
+        const remote = await fetchOwnerDashboardSupabase({
+          userId: userProfile.uid,
+          role: userProfile.role,
+          period: dashboardPeriod,
+        });
+        if (active) setOwnerDashboard(remote);
+      } catch {
+        // Keep last valid dashboard snapshot on transient failure
+      } finally {
+        if (active) setDashboardLoading(false);
+      }
+    };
+    void loadDashboard();
+    return () => {
+      active = false;
+    };
+  }, [
+    userProfile?.uid,
+    userProfile?.role,
+    userProfile?.isActive,
+    userProfile?.mustChangePassword,
+    mfaGateRequired,
+    dashboardPeriod,
+    isLocalMode,
+    supabaseEnabled,
+    products,
+    serialUnits,
+    sales,
+    importOrders,
+    expenses,
+    financialSummary,
+    auditLogs,
+    phase4Alerts,
+    financialSettings.lastBackupAt,
+  ]);
+
   const persistLocalWorkspaceMutation = useCallback(
     async (
       mutate: (ws: LocalWorkspaceData) => LocalWorkspaceData,
@@ -1286,7 +1350,7 @@ export default function AuthenticatedErpApp({
         }
         setMfaGateRequired(false);
         navigatePath('/', true);
-        if (profile.isActive) {
+        if (profile.isActive && !profile.mustChangePassword) {
           await refreshSupabaseData(profile);
         }
         return;
@@ -1325,7 +1389,8 @@ export default function AuthenticatedErpApp({
     setSerialUnits([]);
     setMovements([]);
     setUsersDir([]);
-    setAccessRequests([]);
+    invalidateDashboardCache();
+    setOwnerDashboard(null);
     setSuppliers([]);
     setImportOrders([]);
     setCustomers([]);
@@ -1470,7 +1535,8 @@ export default function AuthenticatedErpApp({
       setSerialUnits([]);
       setMovements([]);
       setUsersDir([]);
-      setAccessRequests([]);
+      invalidateDashboardCache();
+      setOwnerDashboard(null);
       setSuppliers([]);
       setImportOrders([]);
       setCustomers([]);
@@ -1731,10 +1797,7 @@ export default function AuthenticatedErpApp({
         setupMode: payload.setupMode,
         initialPassword: payload.initialPassword,
         preferredLanguage: language,
-        accessRequestId: payload.accessRequestId,
-        decisionNote: payload.decisionNote,
       });
-      setCreateEmployeePrefill(null);
       if (created.temporaryPassword) {
         setOneTimeCredentialHandoff({
           displayName: payload.displayName,
@@ -1749,26 +1812,6 @@ export default function AuthenticatedErpApp({
     }
     await createEmployeeAccountAtomic(userProfile, payload);
     await refreshAllData(userProfile);
-  };
-
-  const handleApproveAccessRequest = (req: AccessRequestRecord) => {
-    setCreateEmployeePrefill({
-      accessRequestId: req.id,
-      fullName: req.fullName,
-      phone: req.phone,
-      email: req.email,
-      requestedDepartment: req.requestedDepartment,
-    });
-    setCreateEmployeeOpen(true);
-  };
-
-  const handleRejectAccessRequest = async (
-    req: AccessRequestRecord,
-    decisionNote: string,
-  ) => {
-    if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return;
-    await rejectAccessRequestServer(req.id, decisionNote);
-    await refreshSupabaseData(userProfile);
   };
 
   const handleUpdateUserRole = async (
@@ -1855,8 +1898,11 @@ export default function AuthenticatedErpApp({
     }
     if (supabaseEnabled) {
       await completeSupabasePasswordChange(userProfile.uid, newPassword);
-      setUserProfile((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
-      await refreshSupabaseData(userProfile);
+      const updatedProfile = { ...userProfile, mustChangePassword: false };
+      setUserProfile(updatedProfile);
+      if (!mfaGateRequired) {
+        await refreshSupabaseData(updatedProfile);
+      }
       return;
     }
     await completePasswordChange(userProfile, newPassword);
@@ -2618,18 +2664,6 @@ export default function AuthenticatedErpApp({
           language={language}
           onSelectLanguage={(lang) => void handleSetLanguage(lang)}
           onNavigateSignIn={() => navigatePath('/signin')}
-          onNavigateRequestAccess={() => navigatePath('/request-access')}
-        />
-      );
-    }
-
-    if (entryRoute === 'request_access') {
-      return (
-        <RequestAccessPage
-          language={language}
-          onSelectLanguage={(lang) => void handleSetLanguage(lang)}
-          onNavigateHome={() => navigatePath('/')}
-          onNavigateSignIn={() => navigatePath('/signin')}
         />
       );
     }
@@ -2642,7 +2676,6 @@ export default function AuthenticatedErpApp({
           onSignIn={handleSignIn}
           onSendPasswordReset={handleSendPasswordReset}
           onNavigateHome={() => navigatePath('/')}
-          onNavigateRequestAccess={() => navigatePath('/request-access')}
           signingIn={signingIn}
           authError={authErrorKey ? t(language, authErrorKey) : null}
           onClearError={() => setAuthErrorKey(null)}
@@ -2672,6 +2705,19 @@ export default function AuthenticatedErpApp({
         />
         <OfflineIndicator language={language} isLocalMode={isLocalMode} />
       </>
+    );
+  }
+
+  if (userProfile.mustChangePassword) {
+    return (
+      <div className="min-h-screen bg-[#0A0A0A]">
+        <ChangePasswordModal
+          language={language}
+          required={true}
+          onSubmit={handleChangePassword}
+        />
+        <OfflineIndicator language={language} isLocalMode={isLocalMode} />
+      </div>
     );
   }
 
@@ -2753,6 +2799,23 @@ export default function AuthenticatedErpApp({
                 <DashboardView
                   language={language}
                   company={companyProfile}
+                  userRole={userProfile.role}
+                  period={dashboardPeriod}
+                  onChangePeriod={setDashboardPeriod}
+                  dashboard={ownerDashboard}
+                  loading={dashboardLoading}
+                  onOpenDrilldown={(metric) => {
+                    setDrilldownMetric(metric);
+                    setActiveView('dashboard_drilldown');
+                  }}
+                  onNavigate={setActiveView}
+                />
+              )}
+
+              {activeView === 'stock_overview' && (
+                <StockOverviewView
+                  language={language}
+                  company={companyProfile}
                   products={products}
                   serialUnits={serialUnits}
                   movements={movements}
@@ -2770,9 +2833,7 @@ export default function AuthenticatedErpApp({
                   canViewImports={permissions.canViewImports}
                   canViewSales={permissions.canViewSales}
                   canViewFinance={permissions.canViewFinance}
-                  isSuperAdmin={userProfile.role === UserRole.SUPER_ADMIN}
                   supabaseMode={supabaseEnabled && !isLocalMode}
-                  lastBackupAt={financialSettings.lastBackupAt}
                   seeding={seeding}
                   onSeedCatalog={handleSeedCatalog}
                   onOpenRegisterProduct={() => {
@@ -2781,6 +2842,34 @@ export default function AuthenticatedErpApp({
                   }}
                   onQuickStockAction={(p) => setStockOpProduct(p)}
                   onNavigate={setActiveView}
+                />
+              )}
+
+              {activeView === 'dashboard_drilldown' && (
+                <DashboardDrilldownView
+                  language={language}
+                  metric={drilldownMetric}
+                  period={dashboardPeriod}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
+                  products={products}
+                  sales={sales}
+                  importOrders={importOrders}
+                  expenses={expenses}
+                  financialSummary={financialSummary}
+                  onChangeMetric={setDrilldownMetric}
+                  onChangePeriod={setDashboardPeriod}
+                  onBack={() => setActiveView('dashboard')}
+                />
+              )}
+
+              {activeView === 'activity' && (
+                <ActivityFeedView
+                  language={language}
+                  currentUser={userProfile}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
+                  auditLogs={auditLogs}
+                  usersDir={usersDir}
+                  onBack={() => setActiveView('dashboard')}
                 />
               )}
 
@@ -2881,27 +2970,15 @@ export default function AuthenticatedErpApp({
                   currentUser={userProfile}
                   users={usersDir}
                   auditLogs={auditLogs}
-                  accessRequests={accessRequests}
                   permissions={permissions}
                   onOpenCompanySettings={() => setCompanyModalOpen(true)}
                   onOpenCreateEmployee={() => {
-                    setCreateEmployeePrefill(null);
                     setCreateEmployeeOpen(true);
                   }}
                   onUpdateUserRole={handleUpdateUserRole}
                   onResetEmployeeAccess={handleResetEmployeeAccess}
                   onVerifyAuditChain={
                     supabaseEnabled && !isLocalMode ? verifySupabaseAuditChain : undefined
-                  }
-                  onApproveAccessRequest={
-                    supabaseEnabled && !isLocalMode && userProfile.role === UserRole.SUPER_ADMIN
-                      ? handleApproveAccessRequest
-                      : undefined
-                  }
-                  onRejectAccessRequest={
-                    supabaseEnabled && !isLocalMode && userProfile.role === UserRole.SUPER_ADMIN
-                      ? handleRejectAccessRequest
-                      : undefined
                   }
                   oneTimeCredentialHandoff={oneTimeCredentialHandoff}
                   onDismissOneTimeCredentialHandoff={() => setOneTimeCredentialHandoff(null)}
@@ -3043,19 +3120,17 @@ export default function AuthenticatedErpApp({
       {createEmployeeOpen && (
         <CreateEmployeeModal
           language={language}
-          prefill={createEmployeePrefill}
           onClose={() => {
             setCreateEmployeeOpen(false);
-            setCreateEmployeePrefill(null);
           }}
           onSubmit={handleCreateEmployee}
         />
       )}
 
-      {(changePasswordOpen || userProfile.mustChangePassword) && (
+      {changePasswordOpen && (
         <ChangePasswordModal
           language={language}
-          required={Boolean(userProfile.mustChangePassword)}
+          required={false}
           onClose={() => setChangePasswordOpen(false)}
           onSubmit={handleChangePassword}
         />

@@ -6,9 +6,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandLogo } from './components/BrandLogo';
 import { PublicLandingPage } from './components/PublicLandingPage';
 
-const RequestAccessPage = lazy(() =>
-  import('./components/RequestAccessPage').then((m) => ({ default: m.RequestAccessPage })),
-);
 const AuthenticatedErpApp = lazy(() => import('./components/AuthenticatedErpApp'));
 
 function hasSyncAuthSessionHint(): boolean {
@@ -103,25 +100,11 @@ function AppShell() {
     );
   }
 
-  if (normalizedPath === '/request-access') {
-    return (
-      <Suspense fallback={<RouteFallbackSplash language={language} />}>
-        <RequestAccessPage
-          language={language}
-          onSelectLanguage={handleSelectLanguage}
-          onNavigateHome={() => navigatePath('/')}
-          onNavigateSignIn={() => navigatePath('/signin')}
-        />
-      </Suspense>
-    );
-  }
-
   return (
     <PublicLandingPage
       language={language}
       onSelectLanguage={handleSelectLanguage}
       onNavigateSignIn={() => navigatePath('/signin')}
-      onNavigateRequestAccess={() => navigatePath('/request-access')}
     />
   );
 }

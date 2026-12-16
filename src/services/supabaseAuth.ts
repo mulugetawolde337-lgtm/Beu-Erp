@@ -1,7 +1,5 @@
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import {
-  AccessRequestRecord,
-  AccessRequestStatus,
   AuditLog,
   CompanyProfile,
   EquipmentType,
@@ -511,8 +509,6 @@ export async function createStaffViaEdgeFunction(payload: {
   setupMode: 'initial_password' | 'email_setup';
   initialPassword?: string;
   preferredLanguage?: Language;
-  accessRequestId?: string;
-  decisionNote?: string;
 }): Promise<{ userId: string; temporaryPassword: string | null }> {
   const supabase = getSupabaseClient();
   const { data, error } = await supabase.functions.invoke('staff-admin', {
@@ -526,8 +522,6 @@ export async function createStaffViaEdgeFunction(payload: {
       setupMode: payload.setupMode,
       initialPassword: payload.initialPassword,
       preferredLanguage: payload.preferredLanguage ?? 'am',
-      accessRequestId: payload.accessRequestId,
-      decisionNote: payload.decisionNote,
     },
   });
   if (error) throw error;
@@ -571,76 +565,5 @@ export async function resetStaffPasswordViaEdgeFunction(targetUid: string): Prom
   return String(data.temporaryPassword ?? '');
 }
 
-export async function submitAccessRequestPublic(payload: {
-  fullName: string;
-  phone: string;
-  email?: string;
-  requestedDepartment: string;
-  message?: string;
-  website?: string;
-  turnstileToken: string;
-}): Promise<{ ok: true; message: string }> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.functions.invoke('request-access', {
-    body: {
-      fullName: payload.fullName,
-      phone: payload.phone,
-      email: payload.email ?? '',
-      requestedDepartment: payload.requestedDepartment,
-      message: payload.message ?? '',
-      website: payload.website ?? '',
-      turnstileToken: payload.turnstileToken,
-    },
-  });
-  if (error) {
-    const context = (error as { context?: { status?: number } })?.context;
-    if (context?.status === 429) {
-      throw new Error('RATE_LIMIT_LOCKED');
-    }
-    throw error;
-  }
-  if (data?.error) {
-    throw new Error(String(data.error));
-  }
-  return {
-    ok: true,
-    message: String(data?.message ?? 'We received your request. The administrator will contact you.'),
-  };
-}
 
-export async function fetchAccessRequestsServer(): Promise<AccessRequestRecord[]> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.rpc('list_access_requests_server');
-  if (error) throw error;
-  if (!Array.isArray(data)) return [];
-
-  return data.map((row: Record<string, unknown>) => ({
-    id: String(row.id ?? ''),
-    fullName: String(row.full_name ?? ''),
-    phone: String(row.phone ?? ''),
-    phoneLast4: String(row.phone_last4 ?? ''),
-    email: String(row.email ?? ''),
-    requestedDepartment: String(row.requested_department ?? ''),
-    message: String(row.message ?? ''),
-    status: (row.status as AccessRequestStatus) ?? 'pending',
-    createdAt: String(row.created_at ?? new Date().toISOString()),
-    decidedBy: row.decided_by ? String(row.decided_by) : undefined,
-    decidedByName: row.decided_by_name ? String(row.decided_by_name) : undefined,
-    decidedAt: row.decided_at ? String(row.decided_at) : undefined,
-    decisionNote: String(row.decision_note ?? ''),
-    provisionedUserId: row.provisioned_user_id ? String(row.provisioned_user_id) : undefined,
-  }));
-}
-
-export async function rejectAccessRequestServer(
-  requestId: string,
-  decisionNote?: string,
-): Promise<void> {
-  const supabase = getSupabaseClient();
-  const { error } = await supabase.rpc('reject_access_request_server', {
-    p_request_id: requestId,
-    p_decision_note: decisionNote ?? '',
-  });
-  if (error) throw error;
-}
 

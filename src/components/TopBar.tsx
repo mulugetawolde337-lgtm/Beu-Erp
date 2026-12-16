@@ -21,6 +21,9 @@ interface TopBarProps {
 
 const VIEW_TITLE_MAP: Record<ActiveView, TranslationKey> = {
   dashboard: 'navDashboard',
+  stock_overview: 'navStockOverview',
+  dashboard_drilldown: 'navDashboardDrilldown',
+  activity: 'navActivity',
   inventory: 'navInventory',
   serials: 'navSerials',
   movements: 'navMovements',

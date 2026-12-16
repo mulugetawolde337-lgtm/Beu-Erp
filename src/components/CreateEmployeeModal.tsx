@@ -13,21 +13,10 @@ import type { CreateEmployeePayload } from '../services/erpFirestore';
 
 export type ExtendedCreateEmployeePayload = CreateEmployeePayload & {
   phone?: string;
-  accessRequestId?: string;
-  decisionNote?: string;
 };
-
-export interface AccessRequestPrefill {
-  accessRequestId: string;
-  fullName: string;
-  phone: string;
-  email: string;
-  requestedDepartment: string;
-}
 
 interface CreateEmployeeModalProps {
   language: Language;
-  prefill?: AccessRequestPrefill | null;
   onClose: () => void;
   onSubmit: (payload: ExtendedCreateEmployeePayload) => Promise<void>;
 }
@@ -41,42 +30,16 @@ const DEPARTMENTS = [
   'Regional Operations',
 ];
 
-function mapRequestedDeptToRoleAndDept(requestedDepartment?: string): {
-  role: UserRole;
-  department: string;
-} {
-  const clean = (requestedDepartment ?? '').trim().toLowerCase();
-  if (clean.includes('general')) {
-    return { role: UserRole.GENERAL_MANAGER, department: DEPARTMENTS[0] };
-  }
-  if (clean.includes('sales manager')) {
-    return { role: UserRole.SALES_MANAGER, department: DEPARTMENTS[1] };
-  }
-  if (clean.includes('sales')) {
-    return { role: UserRole.SALESPERSON, department: DEPARTMENTS[1] };
-  }
-  if (clean.includes('warehouse manager')) {
-    return { role: UserRole.WAREHOUSE_MANAGER, department: DEPARTMENTS[3] };
-  }
-  if (clean.includes('account') || clean.includes('finance')) {
-    return { role: UserRole.ACCOUNTANT, department: DEPARTMENTS[4] };
-  }
-  return { role: UserRole.WAREHOUSE_EMPLOYEE, department: DEPARTMENTS[3] };
-}
-
 export function CreateEmployeeModal({
   language,
-  prefill = null,
   onClose,
   onSubmit,
 }: CreateEmployeeModalProps) {
-  const initialMapping = mapRequestedDeptToRoleAndDept(prefill?.requestedDepartment);
-  const [displayName, setDisplayName] = useState(prefill?.fullName ?? '');
-  const [email, setEmail] = useState(prefill?.email ?? '');
-  const [phone, setPhone] = useState(prefill?.phone ?? '');
-  const [role, setRole] = useState<UserRole>(initialMapping.role);
-  const [department, setDepartment] = useState(initialMapping.department);
-  const [decisionNote, setDecisionNote] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [role, setRole] = useState<UserRole>(UserRole.WAREHOUSE_EMPLOYEE);
+  const [department, setDepartment] = useState(DEPARTMENTS[3]);
   const [setupMode, setSetupMode] = useState<'initial_password' | 'email_setup'>('initial_password');
   const [initialPassword, setInitialPassword] = useState(() => generateStrongTempPassword(14));
   const [showPassword, setShowPassword] = useState(true);
@@ -129,8 +92,6 @@ export function CreateEmployeeModal({
         department,
         setupMode,
         initialPassword: setupMode === 'initial_password' ? initialPassword : undefined,
-        accessRequestId: prefill?.accessRequestId,
-        decisionNote: prefill ? decisionNote.trim() : undefined,
       });
       onClose();
     } catch (err) {
@@ -265,22 +226,7 @@ export function CreateEmployeeModal({
             </div>
           </div>
 
-          {prefill && (
-            <div>
-              <label htmlFor="emp-decision-note" className="block text-xs font-semibold text-[#0B0C0E] mb-1">
-                {t(language, 'decisionNoteLabel')}
-              </label>
-              <input
-                id="emp-decision-note"
-                type="text"
-                maxLength={300}
-                value={decisionNote}
-                onChange={(e) => setDecisionNote(e.target.value)}
-                placeholder={t(language, 'decisionNotePlaceholder')}
-                className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
-              />
-            </div>
-          )}
+
 
           <div className="pt-2 border-t border-neutral-200 space-y-3">
             <p className="text-xs font-semibold text-[#0B0C0E]">{t(language, 'empSetupMode')}</p>
