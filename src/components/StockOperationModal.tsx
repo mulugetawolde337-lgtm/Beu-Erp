@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { QrCode, X } from 'lucide-react';
 import { Language, MovementType, Product, SerialStatus, SerialUnit } from '../types/erp';
 import { WAREHOUSE_LOCATIONS } from '../data/starterCatalog';
 import {
@@ -13,6 +13,7 @@ import { t } from '../i18n/translations';
 import { RolePermissions } from '../utils/rbac';
 import { ExecuteStockMovementPayload } from '../services/erpFirestore';
 import { formatPhase2Error } from '../services/supabasePhase2';
+import { QrScannerModal } from './QrScannerModal';
 
 interface StockOperationModalProps {
   language: Language;
@@ -51,6 +52,7 @@ export function StockOperationModal({
   const [referenceCode, setReferenceCode] = useState('');
   const [newSerialsRaw, setNewSerialsRaw] = useState('');
   const [selectedSerials, setSelectedSerials] = useState<string[]>([]);
+  const [scannerMode, setScannerMode] = useState<null | 'add' | 'select'>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -305,10 +307,20 @@ export function StockOperationModal({
             (movementType === MovementType.RECEIVE ||
               (movementType === MovementType.ADJUSTMENT && Number(quantity) > 0)) && (
               <div>
-                <label htmlFor="op-new-serials" className="block text-xs font-semibold text-[#0B0C0E] mb-1">
-                  {t(language, 'fieldNewSerials')}{' '}
-                  {movementType === MovementType.RECEIVE ? '*' : ''}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="op-new-serials" className="block text-xs font-semibold text-[#0B0C0E]">
+                    {t(language, 'fieldNewSerials')}{' '}
+                    {movementType === MovementType.RECEIVE ? '*' : ''}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setScannerMode('add')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B0C0E] hover:underline cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>{t(language, 'scanSerialBtn')}</span>
+                  </button>
+                </div>
                 <textarea
                   id="op-new-serials"
                   rows={3}
@@ -326,9 +338,19 @@ export function StockOperationModal({
             candidateSerials.length > 0 && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <p className="text-xs font-semibold text-[#0B0C0E]">
-                    {t(language, 'fieldSelectSerials')}
-                  </p>
+                  <div className="flex items-center gap-2.5">
+                    <p className="text-xs font-semibold text-[#0B0C0E]">
+                      {t(language, 'fieldSelectSerials')}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setScannerMode('select')}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B0C0E] hover:underline cursor-pointer"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>{t(language, 'scanSerialBtn')}</span>
+                    </button>
+                  </div>
                   <span
                     className={`text-xs font-mono font-semibold tabular-nums ${
                       selectedSerials.length === Math.abs(Math.trunc(Number(quantity) || 0))
@@ -399,6 +421,24 @@ export function StockOperationModal({
           </div>
         </form>
       </div>
+
+      <QrScannerModal
+        isOpen={scannerMode !== null}
+        language={language}
+        onDetected={(code) => {
+          if (scannerMode === 'add') {
+            setNewSerialsRaw((prev) => (prev.trim() ? `${prev.trim()}\n${code}` : code));
+          } else if (scannerMode === 'select') {
+            const match = candidateSerials.find(
+              (u) => u.serialNumber.toUpperCase() === code.toUpperCase(),
+            );
+            if (match && !selectedSerials.includes(match.serialNumber)) {
+              setSelectedSerials((prev) => [...prev, match.serialNumber]);
+            }
+          }
+        }}
+        onClose={() => setScannerMode(null)}
+      />
     </div>
   );
 }

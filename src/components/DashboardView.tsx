@@ -9,6 +9,7 @@ import {
   SaleRecord,
   SerialUnit,
   StockMovement,
+  WarrantyExpiryAlertPayload,
 } from '../types/erp';
 import {
   computeDashboardMetrics,
@@ -26,6 +27,7 @@ interface DashboardViewProps {
   sales?: SaleRecord[];
   importOrders?: ImportOrder[];
   financialSummary?: FinancialSummary;
+  warrantyAlerts?: WarrantyExpiryAlertPayload | null;
   canViewPurchaseCosts: boolean;
   canRegisterProduct: boolean;
   canViewImports?: boolean;
@@ -50,6 +52,7 @@ export function DashboardView({
   sales = [],
   importOrders = [],
   financialSummary,
+  warrantyAlerts,
   canViewPurchaseCosts,
   canRegisterProduct,
   canViewImports = false,
@@ -393,6 +396,43 @@ export function DashboardView({
           </div>
         </div>
       )}
+
+      {/* Phase 4 Warranty Expiries & Service Due Strip */}
+      {supabaseMode &&
+        warrantyAlerts &&
+        (warrantyAlerts.expiringWarranties.length > 0 || warrantyAlerts.serviceDueUnits.length > 0) && (
+          <div className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-6 text-xs">
+              <div className="font-bold text-[#0B0C0E]">{t(language, 'warrantyServiceAlertsTitle')}</div>
+              <div>
+                <span className="text-neutral-500">{t(language, 'expiring30DaysLabel')}:</span>{' '}
+                <span className="font-mono font-bold text-red-700 tabular-nums">
+                  {warrantyAlerts.expiringWarranties.filter((w) => w.bucket === '30_days').length}
+                </span>
+              </div>
+              <div>
+                <span className="text-neutral-500">{t(language, 'expiring60DaysLabel')}:</span>{' '}
+                <span className="font-mono font-bold text-amber-700 tabular-nums">
+                  {warrantyAlerts.expiringWarranties.filter((w) => w.bucket === '60_days').length}
+                </span>
+              </div>
+              <div>
+                <span className="text-neutral-500">{t(language, 'serviceDueUnitsLabel')}:</span>{' '}
+                <span className="font-mono font-bold text-[#0B0C0E] tabular-nums">
+                  {warrantyAlerts.serviceDueUnits.length}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('warranty_service')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B0C0E] text-[#FACC15] text-xs font-bold hover:bg-neutral-800 whitespace-nowrap cursor-pointer"
+            >
+              <span>{t(language, 'navWarrantyService')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
       {/* 2-Column Breakdown + Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

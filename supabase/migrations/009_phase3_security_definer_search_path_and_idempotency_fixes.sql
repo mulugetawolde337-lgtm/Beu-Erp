@@ -1684,7 +1684,12 @@ AS $$
 DECLARE
   v_sale_id uuid := COALESCE(NEW.sale_id, OLD.sale_id);
   v_status text;
+  v_trusted_restore boolean := pg_catalog.current_setting('app.trusted_restore_rpc', true) = 'true';
 BEGIN
+  IF TG_OP = 'INSERT' AND v_trusted_restore THEN
+    RETURN NEW;
+  END IF;
+
   SELECT status INTO v_status FROM public.sales WHERE id = v_sale_id;
   IF v_status IN ('finalized', 'credited') THEN
     RAISE EXCEPTION 'FINALIZED_INVOICE_IMMUTABLE: Cannot modify line items of a finalized or credited invoice.';

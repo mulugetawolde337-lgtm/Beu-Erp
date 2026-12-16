@@ -5,11 +5,13 @@ import {
   DollarSign,
   PackageCheck,
   Plus,
+  QrCode,
   Search,
   Ship,
   Truck,
   X,
 } from 'lucide-react';
+import { QrScannerModal } from './QrScannerModal';
 import {
   FinancialAccount,
   ImportCurrency,
@@ -108,6 +110,7 @@ export function ImportsSuppliersView({
   // Receive Order Modal
   const [receiveTarget, setReceiveTarget] = useState<ImportOrder | null>(null);
   const [receiveSerialInputs, setReceiveSerialInputs] = useState<Record<string, string>>({});
+  const [scanProductId, setScanProductId] = useState<string | null>(null);
 
   // Payment Modal
   const [payTarget, setPayTarget] = useState<ImportOrder | null>(null);
@@ -1076,9 +1079,19 @@ export function ImportsSuppliersView({
                   </div>
                   {item.isSerialized && (
                     <div>
-                      <label className="block text-[11px] font-medium text-neutral-600 mb-1">
-                        {t(language, 'fieldSerialNumbers')} ({item.quantity})
-                      </label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-[11px] font-medium text-neutral-600">
+                          {t(language, 'fieldSerialNumbers')} ({item.quantity})
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setScanProductId(item.productId)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B0C0E] hover:underline cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>{t(language, 'scanSerialBtn')}</span>
+                        </button>
+                      </div>
                       <textarea
                         rows={3}
                         required
@@ -1198,6 +1211,21 @@ export function ImportsSuppliersView({
           </div>
         </div>
       )}
+      <QrScannerModal
+        isOpen={scanProductId !== null}
+        language={language}
+        onDetected={(code) => {
+          if (!scanProductId) return;
+          setReceiveSerialInputs((prev) => {
+            const cur = prev[scanProductId] ?? '';
+            return {
+              ...prev,
+              [scanProductId]: cur.trim() ? `${cur.trim()}\n${code}` : code,
+            };
+          });
+        }}
+        onClose={() => setScanProductId(null)}
+      />
     </div>
   );
 }

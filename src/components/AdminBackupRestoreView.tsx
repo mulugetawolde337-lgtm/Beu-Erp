@@ -105,6 +105,7 @@ export function AdminBackupRestoreView({
   const [restorePrivateKeyPem, setRestorePrivateKeyPem] = useState('');
   const [restoreReport, setRestoreReport] = useState<RestoreValidationReport | null>(null);
   const [restoreShaVerified, setRestoreShaVerified] = useState<boolean | null>(null);
+  const [restoreConfirmOverwrite, setRestoreConfirmOverwrite] = useState(false);
 
   // Safe Cleanup State
   const [cleanupPreview, setCleanupPreview] = useState<SafeCleanupPreview | null>(null);
@@ -128,6 +129,17 @@ export function AdminBackupRestoreView({
   useEffect(() => {
     setPublicKeyInput(financialSettings.backupPublicKeyPem ?? '');
   }, [financialSettings.backupPublicKeyPem]);
+
+  // Warn if user tries to close tab while an undownloaded private key exists in RAM
+  useEffect(() => {
+    if (!oneTimePrivateKeyPem) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [oneTimePrivateKeyPem]);
 
   // Ensure private keys in memory are cleared on unmount
   useEffect(() => {
@@ -164,12 +176,29 @@ export function AdminBackupRestoreView({
       const pair = await generateRsaBackupKeyPair();
       setPublicKeyInput(pair.publicKeyPem);
       setOneTimePrivateKeyPem(pair.privateKeyPem);
+      setNoticeMsg(
+        'New RSA keypair staged in RAM. Download and store your Private Key PEM offline in two locations to activate this Public Key on the server.',
+      );
+    } catch (err) {
+      setErrorMsg(formatPhase2Error(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadAndActivatePrivateKey = async () => {
+    if (!oneTimePrivateKeyPem) return;
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      triggerTextDownload('beu-erp-backup-PRIVATE-KEY-OFFLINE.pem', oneTimePrivateKeyPem);
       await updateFinancialSettingsSupabase({
-        backupPublicKeyPem: pair.publicKeyPem,
+        backupPublicKeyPem: publicKeyInput.trim(),
       });
       await onDataMutated();
+      setOneTimePrivateKeyPem(null);
       setNoticeMsg(
-        'Public key saved to server settings. Download and securely store your Private Key PEM offline now.',
+        'Private Key PEM downloaded and Public Key saved. Store the private key offline in two separate places and reuse this Public Key for future backups.',
       );
     } catch (err) {
       setErrorMsg(formatPhase2Error(err, language));
@@ -276,7 +305,11 @@ export function AdminBackupRestoreView({
       });
       setRestoreShaVerified(verifiedSha256);
 
-      const report = await restoreBackupPayloadSupabase(payload, dryRun);
+      const report = await restoreBackupPayloadSupabase(
+        payload,
+        dryRun,
+        dryRun ? false : restoreConfirmOverwrite,
+      );
       setRestoreReport(report);
 
       if (!dryRun) {
@@ -501,11 +534,9 @@ export function AdminBackupRestoreView({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        triggerTextDownload('beu-erp-backup-PRIVATE-KEY-OFFLINE.pem', oneTimePrivateKeyPem);
-                        setOneTimePrivateKeyPem(null);
-                      }}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0B0C0E] text-[#FACC15] text-xs font-bold cursor-pointer"
+                      disabled={busy}
+                      onClick={handleDownloadAndActivatePrivateKey}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0B0C0E] text-[#FACC15] text-xs font-bold cursor-pointer disabled:opacity-50"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>{t(language, 'downloadPrivateKeyBtn')}</span>
@@ -537,7 +568,7 @@ export function AdminBackupRestoreView({
                 <button
                   type="button"
                   onClick={handleSavePublicKey}
-                  disabled={busy || !publicKeyInput.trim()}
+                  disabled={busy || !publicKeyInput.trim() || Boolean(oneTimePrivateKeyPem)}
                   className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 disabled:opacity-50 cursor-pointer"
                 >
                   <span>{t(language, 'savePublicKeyBtn')}</span>
@@ -545,7 +576,7 @@ export function AdminBackupRestoreView({
                 <button
                   type="button"
                   onClick={handleExportEncryptedBackup}
-                  disabled={busy || !publicKeyInput.includes('BEGIN PUBLIC KEY')}
+                  disabled={busy || Boolean(oneTimePrivateKeyPem) || !publicKeyInput.includes('BEGIN PUBLIC KEY')}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] disabled:opacity-50 cursor-pointer ml-auto"
                 >
                   <Download className="w-4 h-4" />
@@ -727,6 +758,15 @@ export function AdminBackupRestoreView({
             >
               <span>{t(language, 'runDryRunRestoreBtn')}</span>
             </button>
+            <label className="inline-flex items-center gap-2 text-xs text-neutral-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={restoreConfirmOverwrite}
+                onChange={(e) => setRestoreConfirmOverwrite(e.target.checked)}
+                className="rounded border-neutral-300"
+              />
+              <span>Confirm restore into non-empty workspace (if target already has data)</span>
+            </label>
             <button
               type="button"
               disabled={busy || !restoreReport || !restoreReport.dryRun}

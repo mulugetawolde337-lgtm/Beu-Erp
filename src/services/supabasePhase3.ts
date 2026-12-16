@@ -500,12 +500,14 @@ export async function fetchBackupHistorySupabase(): Promise<BackupHistoryEntry[]
 export async function restoreBackupPayloadSupabase(
   payload: Record<string, unknown>,
   dryRun: boolean,
+  confirmOverwrite = false,
 ): Promise<RestoreValidationReport> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
   const { data, error } = await supabase.rpc('restore_erp_backup_payload', {
     p_payload: payload,
     p_dry_run: dryRun,
+    p_confirm_overwrite: confirmOverwrite,
   });
   if (error) throw new Error(error.message);
   const res = (data ?? {}) as Record<string, unknown>;

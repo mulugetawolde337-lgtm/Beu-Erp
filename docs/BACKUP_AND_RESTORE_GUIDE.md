@@ -8,9 +8,11 @@ Designed for the **Supabase Free Plan** pilot (no automatic backups, no PITR, 50
 
 BEU ERP separates **data backups** from **decryption keys**:
 - **In-app Manual Backups (`Admin > Backup`)**:
-  - Uses hybrid public-key encryption (`RSA-OAEP` 2048-bit + ephemeral `AES-256-GCM`) inside the browser before downloading `.enc.json`.
-  - Only the **RSA Public Key (SPKI PEM)** is saved in `public.settings`.
-  - The **RSA Private Key (PKCS8 PEM)** is **never** stored in the database, browser `localStorage`, IndexedDB, or server logs.
+  - Calls the `SECURITY DEFINER` Postgres RPC `export_full_erp_backup_payload()` (restricted to `super_admin` with AAL2 MFA) so it reads all 21 `public` ERP tables directly on the server rather than relying on client table queries.
+  - Encrypts the JSON payload in-browser using `RSA-OAEP` (2048-bit) + ephemeral `AES-256-GCM` before downloading `.enc.json`.
+  - **What the in-app JSON export includes**: `companies`, `settings`, `warehouses`, `products`, `suppliers` (encrypted `phone_enc`/`bank_lc_enc`), `purchase_orders`, `purchase_order_lines`, `customers` (encrypted `tin_enc`/`phone_enc`), `sales`, `sale_lines`, `payments`, `expenses`, `cash_bank_ledger`, `serial_numbers`, `stock_movements`, `credit_notes`, `credit_note_lines`, `journal_entries`, `journal_lines`, `invoice_sequences`, and `audit_log`.
+  - **What the in-app JSON export excludes**: `auth.users` / `auth.mfa_factors` (logins, password hashes, TOTP secrets), `public.profiles`, `vault.secrets` (`ERP_FIELD_ENCRYPTION_KEY`), Postgres RPC/trigger/RLS definitions (re-created by migrations `001`–`009`), Storage bucket files, and `backup_history` / `migration_runs` / `auth_login_attempts`. Treat `pg_dump` as the complete disaster-recovery backup and in-app export as a fast logical snapshot.
+  - Only the **RSA Public Key (SPKI PEM)** is saved in `public.settings`. Generate the RSA keypair **once**, store the Private Key PEM offline in two places immediately (it exists only in browser RAM when generated), and reuse the same Public Key for future backups.
 - **Automated Daily Backups (GitHub Actions)**:
   - Runs `pg_dump --format=custom --no-owner --no-acl`, encrypts with an **`age` public key** (`BACKUP_AGE_PUBLIC_KEY`), shreds the temporary plaintext dump, and uploads `.dump.age` + `.sha256`.
   - Also pings `is_workspace_configured` every **3 days** to prevent Free-Plan auto-pause.
@@ -19,8 +21,8 @@ BEU ERP separates **data backups** from **decryption keys**:
 
 ## 2. Offline Escrow of `ERP_FIELD_ENCRYPTION_KEY` (CRITICAL)
 
-Customer TINs (`tin_enc`) and phone numbers (`phone_enc`) are encrypted in Postgres using `pgcrypto` symmetric AES-256 keyed by `erp_field_encryption_key` in Supabase Vault.
-If you restore a database backup into a new Supabase project **without** setting the exact same `ERP_FIELD_ENCRYPTION_KEY`, restored customers and suppliers will exist, **but their encrypted TIN/phone fields will remain unreadable (`NULL` on decrypt)**.
+Customer TINs (`tin_enc`) and phone numbers (`phone_enc`) are encrypted in Postgres using `pgcrypto` symmetric AES-256 keyed by `erp_field_encryption_key` in Supabase Vault. **The key is never written into `.enc.json` backups or `public` schema tables** (though a full `pg_dump` that includes Supabase internal schemas could see `vault.secrets` if not excluded—our workflow dumps default schemas, and you must always keep your offline copy separate).
+If you restore a backup into a new Supabase project **without** setting the exact same `ERP_FIELD_ENCRYPTION_KEY`, restored customers and suppliers will exist, **but their encrypted TIN/phone fields will remain unreadable (`NULL` on decrypt)**.
 
 ### Step-by-Step Offline Storage Procedure (Separate from Data Backups!)
 1. **Generate a strong key once before pilot launch** (64 random hex characters):
@@ -40,18 +42,19 @@ If you restore a database backup into a new Supabase project **without** setting
 
 ## 3. Setting Up GitHub Actions Daily Backups & Keep-Alive
 
-1. Generate an `age` keypair offline on a trusted admin workstation:
+1. Ensure the GitHub repository is **Private** and never paste `SUPABASE_DB_URL` or private keys into chat.
+2. Generate an `age` keypair offline on a trusted admin workstation:
    ```bash
    age-keygen -o beu-backup-age-identity.txt
    ```
-   - Store `beu-backup-age-identity.txt` (starts with `AGE-SECRET-KEY-1...`) offline alongside your RSA Private Key (not in the repo).
+   - Store `beu-backup-age-identity.txt` (starts with `AGE-SECRET-KEY-1...`) offline alongside your RSA Private Key in two separate places (not in the repo).
    - Copy the **public key** (`age1...`).
-2. Add these **GitHub Repository Secrets** (`Settings > Secrets and variables > Actions`):
+3. Add these **GitHub Repository Secrets** (`Settings > Secrets and variables > Actions`):
    - `SUPABASE_URL`: `https://<project-ref>.supabase.co`
    - `SUPABASE_ANON_KEY`: your project `anon` key (used only for the read-only keep-alive RPC ping)
-   - `SUPABASE_DB_URL`: Postgres connection string from Supabase `Project Settings > Database > Connection string` (URI with pooler or direct IPv6/IPv4 DB password)
+   - `SUPABASE_DB_URL`: Use the **Session Pooler** URI (`postgres://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require`) from Supabase `Connect > Session pooler` (port **`5432`**, IPv4-compatible—do **not** use Transaction Pooler port `6543`, and avoid the IPv6-only direct `db.<ref>.supabase.co` URI because GitHub-hosted runners typically lack IPv6 routing).
    - `BACKUP_AGE_PUBLIC_KEY`: the `age1...` public key
-3. Manually run **Workflow dispatch** once in GitHub Actions to verify both jobs succeed.
+4. Manually run **Workflow dispatch** once in GitHub Actions and inspect the run logs (do not assume it passed). Copy downloaded `.dump.age` artifacts to a second location (external drive or secondary storage) before the 30-day artifact retention expires, and check the Actions tab monthly (GitHub disables scheduled workflows after 60 days of repo inactivity).
 
 ---
 
@@ -70,23 +73,27 @@ If you restore a database backup into a new Supabase project **without** setting
    - Once validated, click **Commit Restore into Project** and inspect the final counts and ETB totals report.
 
 ### Option B: Restoring an `age`-Encrypted `pg_dump` Backup
-1. Download the `.dump.age` and `.sha256` artifacts from GitHub Actions and verify checksum:
+1. Download the `.tar.gz.age` and `.sha256` artifacts from GitHub Actions and verify checksum:
    ```bash
-   sha256sum -c beu-erp-2026-12-16T020000Z.dump.age.sha256
+   sha256sum -c beu-erp-2026-12-16T020000Z.tar.gz.age.sha256
    ```
-2. Decrypt offline using your escrowed `age` private key:
+2. Decrypt offline and extract using your escrowed `age` private key:
    ```bash
-   age -d -i beu-backup-age-identity.txt -o restore.dump beu-erp-2026-12-16T020000Z.dump.age
+   age -d -i beu-backup-age-identity.txt -o restore.tar.gz beu-erp-2026-12-16T020000Z.tar.gz.age
+   tar -xzf restore.tar.gz
    ```
-3. Restore into a **clean/test** Supabase Postgres URI (`pg_restore` into `public` schema):
+3. On the clean/test Supabase project, ensure `pgcrypto` exists in `extensions`, restore `auth-data.dump` first (without `--clean`, so Supabase's managed `auth` schema DDL stays intact), then restore `public.dump`:
    ```bash
-   pg_restore --no-owner --no-acl --clean --if-exists -d "$TEST_SUPABASE_DB_URL" restore.dump
+   pg_restore --data-only --no-owner --no-acl -d "$TEST_SUPABASE_DB_URL" beu-erp-*-auth-data.dump
+   pg_restore --no-owner --no-acl --clean --if-exists --schema=public -d "$TEST_SUPABASE_DB_URL" beu-erp-*-public.dump
    ```
-4. Configure Vault on the restored project (`erp_field_encryption_key`), then verify PII decryption:
+4. Configure Vault on the restored project (`erp_field_encryption_key` — never stored inside `.tar.gz.age` or `.enc.json`), then verify PII decryption and audit chain integrity:
    ```sql
    SELECT id, name, public.decrypt_pii(tin_enc) AS decrypted_tin
    FROM public.customers
    WHERE tin_enc IS NOT NULL
    LIMIT 5;
+
+   SELECT * FROM public.verify_audit_chain();
    ```
-   All rows with `tin_enc` must return non-null plaintext TIN values, and `SELECT * FROM public.verify_audit_chain();` must return `is_valid = true`.
+   All rows with `tin_enc` must return non-null plaintext TIN values, and `verify_audit_chain()` must return `is_valid = true`.

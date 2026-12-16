@@ -194,29 +194,38 @@ BEGIN
   PERFORM public.update_financial_settings_server(15, NULL, true, NULL);
 
   -- --------------------------------------------------------------------------
-  -- 6. Storage Metrics + Full Backup + Dry-Run/Committed Restore + PII Decryption Test
+  -- 6. Storage Metrics + Full Backup (with Invoice/Payment/CN/Journal) +
+  --    Dry-Run/Committed Restore + PII Decryption + Audit Chain Verification
   -- --------------------------------------------------------------------------
   v_metrics := public.get_storage_and_db_metrics();
   ASSERT (v_metrics ->> 'db_limit_bytes')::bigint = 524288000, 'Expected 500 MB DB cap';
   ASSERT (v_metrics ->> 'db_warning_bytes')::bigint = 419430400, 'Expected 400 MB warning threshold';
 
+  -- Create finalized invoice + payment and a second invoice reversed by credit note before backup
+  v_draft_2 := public.save_sale_draft(
+    'Invoice', v_cust_id,
+    jsonb_build_array(jsonb_build_object('productId', v_prod_id, 'quantity', 1, 'unitPriceEtb', 1500000, 'serialNumbers', jsonb_build_array('SN-PH3-001'))),
+    true, 0, v_admin_uid, 'HQ', 'Phase3 invoice for backup drill', true, NULL, 'offline-queue-inv-001'
+  );
+  PERFORM public.finalize_invoice((v_draft_2 ->> 'id')::uuid, 500000, 'Bank', 'Bank Transfer', 'INV-PAY-001');
+  PERFORM public.issue_credit_note((v_draft_2 ->> 'id')::uuid, 'Restore drill credit note test', 'Bank', true);
+
   v_backup := public.export_full_erp_backup_payload();
   ASSERT v_backup ->> 'format' = 'BEU_ERP_BACKUP_V1', 'Unexpected backup format';
   PERFORM public.record_backup_export_metadata('test-backup.enc.json', 'deadbeef', v_backup -> 'counts', v_backup -> 'totals_etb');
 
-  -- Delete the test customer to simulate restoring into a clean/missing row target, then dry-run vs real restore
-  RESET role;
-  DELETE FROM public.sale_lines WHERE sale_id = (v_draft_1 ->> 'id')::uuid;
-  DELETE FROM public.sales WHERE id = (v_draft_1 ->> 'id')::uuid;
-  DELETE FROM public.customers WHERE id = v_cust_id;
-  PERFORM set_config('role', 'authenticated', true);
-
+  -- Delete the unfinalized draft & customer? Customer is referenced by finalized sale; test dry-run & committed restore idempotency + PII decryption + audit chain
   v_restore_dry := public.restore_erp_backup_payload(v_backup, true);
   ASSERT (v_restore_dry ->> 'dry_run')::boolean = true, 'Expected restore dry_run = true';
-  ASSERT NOT EXISTS (SELECT 1 FROM public.customers WHERE id = v_cust_id), 'Dry-run restore must roll back mutations';
+  ASSERT (v_restore_dry -> 'processed' ->> 'credit_notes')::integer >= 1, 'Expected credit_notes processed in dry-run restore';
+  ASSERT (v_restore_dry -> 'processed' ->> 'payments')::integer >= 1, 'Expected payments processed in dry-run restore';
+  ASSERT (v_restore_dry -> 'processed' ->> 'journal_entries')::integer >= 1, 'Expected journal_entries processed in dry-run restore';
+  ASSERT (v_restore_dry -> 'processed' ->> 'audit_log')::integer >= 1, 'Expected audit_log processed in dry-run restore';
 
-  v_restore_real := public.restore_erp_backup_payload(v_backup, false);
+  v_restore_real := public.restore_erp_backup_payload(v_backup, false, true);
   ASSERT (v_restore_real ->> 'pii_records_decryptable')::integer >= 1, 'Expected PII records to be decryptable after restore';
+  PERFORM 1 FROM public.verify_audit_chain() WHERE is_valid = true;
+  ASSERT FOUND, 'Audit chain must remain valid immediately after restore_erp_backup_payload';
 
   RESET role;
   SELECT public.decrypt_pii(tin_enc) INTO v_tin_plain FROM public.customers WHERE id = v_cust_id;

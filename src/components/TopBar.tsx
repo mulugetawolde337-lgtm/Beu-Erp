@@ -29,6 +29,7 @@ const VIEW_TITLE_MAP: Record<ActiveView, TranslationKey> = {
   phase2_imports: 'navImports',
   phase3_sales: 'navSales',
   phase4_finance: 'navFinance',
+  warranty_service: 'navWarrantyService',
   admin_backup: 'navBackup',
 };
 

@@ -65,6 +65,10 @@ jobs:
           sudo apt-get install -y -qq postgresql-client age
 
       - name: Run pg_dump & encrypt with age public key
+        # NOTE (Supabase Free Plan): Direct DB hostnames (db.<ref>.supabase.co) use IPv6,
+        # which standard GitHub runners may not reach. Set SUPABASE_DB_URL to the IPv4
+        # Session Pooler URI (aws-0-<region>.pooler.supabase.com:5432, NOT port 6543).
+        # Strictly excludes vault.secrets (ERP_FIELD_ENCRYPTION_KEY never enters backups).
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
@@ -74,17 +78,32 @@ jobs:
             exit 1
           fi
           STAMP=$(date -u +%Y-%m-%dT%H%M%SZ)
-          DUMP_FILE="beu-erp-${STAMP}.dump"
-          ENC_FILE="beu-erp-${STAMP}.dump.age"
+          PUBLIC_DUMP="beu-erp-${STAMP}-public.dump"
+          AUTH_DUMP="beu-erp-${STAMP}-auth-data.dump"
+          BUNDLE_TAR="beu-erp-${STAMP}.tar.gz"
+          ENC_FILE="beu-erp-${STAMP}.tar.gz.age"
+
           pg_dump "$SUPABASE_DB_URL" \
             --format=custom \
             --no-owner \
             --no-acl \
-            --exclude-schema=pg_catalog \
-            --exclude-schema=information_schema \
-            --file="$DUMP_FILE"
-          age -r "$BACKUP_AGE_PUBLIC_KEY" -o "$ENC_FILE" "$DUMP_FILE"
-          shred -u "$DUMP_FILE" 2>/dev/null || rm -f "$DUMP_FILE"
+            --schema=public \
+            --file="$PUBLIC_DUMP"
+
+          pg_dump "$SUPABASE_DB_URL" \
+            --format=custom \
+            --data-only \
+            --no-owner \
+            --no-acl \
+            --table=auth.users \
+            --table=auth.identities \
+            --table=auth.mfa_factors \
+            --table=auth.mfa_amr_claims \
+            --file="$AUTH_DUMP"
+
+          tar -czf "$BUNDLE_TAR" "$PUBLIC_DUMP" "$AUTH_DUMP"
+          age -r "$BACKUP_AGE_PUBLIC_KEY" -o "$ENC_FILE" "$BUNDLE_TAR"
+          shred -u "$PUBLIC_DUMP" "$AUTH_DUMP" "$BUNDLE_TAR" 2>/dev/null || rm -f "$PUBLIC_DUMP" "$AUTH_DUMP" "$BUNDLE_TAR"
           sha256sum "$ENC_FILE" > "${ENC_FILE}.sha256"
           echo "BACKUP_FILE=$ENC_FILE" >> "$GITHUB_ENV"
           echo "BACKUP_SHA=${ENC_FILE}.sha256" >> "$GITHUB_ENV"

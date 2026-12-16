@@ -856,6 +856,9 @@ export interface RegisterProductPayload {
   imageUrl: string;
   isSerialized: boolean;
   serialNumbers: string[];
+  defaultWarrantyMonths?: number;
+  serviceIntervalMonths?: number | null;
+  serviceIntervalHours?: number | null;
 }
 
 export async function registerProductAtomic(

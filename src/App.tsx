@@ -74,6 +74,7 @@ import {
   CompanyProfile,
   Customer,
   CustomerType,
+  DeliveryNoteRecord,
   ExpenseCategory,
   ExpenseRecord,
   FinancialAccount,
@@ -88,10 +89,14 @@ import {
   SaleDocType,
   SaleRecord,
   SerialUnit,
+  ServiceRecord,
   StockMovement,
   Supplier,
   UserProfile,
   UserRole,
+  WarrantyClaimRecord,
+  WarrantyExpiryAlertPayload,
+  WarrantyRecord,
 } from './types/erp';
 import { getPermissionsForRole } from './utils/rbac';
 import {
@@ -151,6 +156,7 @@ import { UsersRolesView } from './components/UsersRolesView';
 import { ImportsSuppliersView } from './components/ImportsSuppliersView';
 import { SalesCustomersView } from './components/SalesCustomersView';
 import { FinanceAccountingView } from './components/FinanceAccountingView';
+import { WarrantyServiceDeliveryView } from './components/WarrantyServiceDeliveryView';
 import { AdminBackupRestoreView } from './components/AdminBackupRestoreView';
 import {
   bootstrapCompanyViaEdgeFunction,
@@ -199,6 +205,11 @@ import {
   recordImportPaymentSupabase,
   updateFinancialSettingsSupabase,
 } from './services/supabasePhase3';
+import {
+  createWarrantyClaimSupabase,
+  fetchPhase4OperationsData,
+  recordServiceSupabase,
+} from './services/supabasePhase4';
 import { getSupabaseClient, isSupabaseConfigured } from './lib/supabase';
 import { roleRequiresMfa } from './utils/roleMapping';
 import {
@@ -215,9 +226,17 @@ import {
 } from './utils/pinCryptoCache';
 import {
   enqueueOfflineDraft,
+  enqueueOfflineServiceDraft,
+  enqueueOfflineWarrantyClaimDraft,
   loadOfflineDrafts,
+  loadOfflineServiceDrafts,
+  loadOfflineWarrantyClaimDrafts,
   OfflineSaleDraft,
+  OfflineServiceDraft,
+  OfflineWarrantyClaimDraft,
   removeOfflineDraft,
+  removeOfflineServiceDraft,
+  removeOfflineWarrantyClaimDraft,
   saveOfflineDrafts,
 } from './utils/offlineDraftQueue';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -322,6 +341,13 @@ function AppContent() {
   const activeSessionPinRef = useRef<string | null>(null);
   const [loginCooldownSec, setLoginCooldownSec] = useState(0);
   const [offlineDrafts, setOfflineDrafts] = useState<OfflineSaleDraft[]>([]);
+  const [phase4Warranties, setPhase4Warranties] = useState<WarrantyRecord[]>([]);
+  const [phase4Claims, setPhase4Claims] = useState<WarrantyClaimRecord[]>([]);
+  const [phase4Services, setPhase4Services] = useState<ServiceRecord[]>([]);
+  const [phase4DeliveryNotes, setPhase4DeliveryNotes] = useState<DeliveryNoteRecord[]>([]);
+  const [phase4Alerts, setPhase4Alerts] = useState<WarrantyExpiryAlertPayload | null>(null);
+  const [offlineClaimDrafts, setOfflineClaimDrafts] = useState<OfflineWarrantyClaimDraft[]>([]);
+  const [offlineServiceDrafts, setOfflineServiceDrafts] = useState<OfflineServiceDraft[]>([]);
 
   // Browser history synchronization
   useEffect(() => {
@@ -361,24 +387,44 @@ function AppContent() {
 
   const refreshSupabaseData = useCallback(async (profile: UserProfile) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      const queued = await loadOfflineDrafts(
-        profile.uid,
-        activeSessionPinRef.current ?? undefined,
-      ).catch(() => []);
+      const [queued, queuedClaims, queuedServices] = await Promise.all([
+        loadOfflineDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(() => []),
+        loadOfflineWarrantyClaimDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(
+          () => [],
+        ),
+        loadOfflineServiceDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(
+          () => [],
+        ),
+      ]);
       setOfflineDrafts(queued);
+      setOfflineClaimDrafts(queuedClaims);
+      setOfflineServiceDrafts(queuedServices);
       return;
     }
     setLoadingData(true);
     try {
       const perms = getPermissionsForRole(profile.role, profile.isActive);
-      const [{ company: remoteCompany, settings: remoteSettings }, prods, movs, dir, queuedDrafts] =
-        await Promise.all([
-          fetchSupabaseCompanyAndSettings(),
-          fetchSupabaseCatalogWithStock(profile.role),
-          fetchSupabaseMovementsEnriched(),
-          fetchSupabaseUsersDirectory(profile),
-          loadOfflineDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(() => []),
-        ]);
+      const [
+        { company: remoteCompany, settings: remoteSettings },
+        prods,
+        movs,
+        dir,
+        queuedDrafts,
+        queuedClaims,
+        queuedServices,
+      ] = await Promise.all([
+        fetchSupabaseCompanyAndSettings(),
+        fetchSupabaseCatalogWithStock(profile.role),
+        fetchSupabaseMovementsEnriched(),
+        fetchSupabaseUsersDirectory(profile),
+        loadOfflineDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(() => []),
+        loadOfflineWarrantyClaimDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(
+          () => [],
+        ),
+        loadOfflineServiceDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(
+          () => [],
+        ),
+      ]);
 
       const [serials, salesBundle, remoteSuppliers, remoteExpenses, remoteLedger] =
         await Promise.all([
@@ -391,9 +437,23 @@ function AppContent() {
           perms.canViewFinance ? fetchSupabaseCashBankLedger().catch(() => []) : Promise.resolve([]),
         ]);
 
-      const remoteImportOrders = perms.canViewImports
-        ? await fetchSupabaseImportOrders(prods).catch(() => [])
-        : [];
+      const [remoteImportOrders, p4Bundle] = await Promise.all([
+        perms.canViewImports ? fetchSupabaseImportOrders(prods).catch(() => []) : Promise.resolve([]),
+        fetchPhase4OperationsData({
+          role: profile.role,
+          products: prods,
+          serialUnits: serials,
+          sales: salesBundle.sales,
+          customers: salesBundle.customers,
+          usersDir: dir,
+        }).catch(() => ({
+          warranties: [],
+          claims: [],
+          services: [],
+          deliveryNotes: [],
+          alerts: null,
+        })),
+      ]);
 
       const resolvedCompany = remoteCompany ?? createDefaultCompanyProfile();
       if (remoteCompany?.isConfigured) {
@@ -412,6 +472,13 @@ function AppContent() {
       setExpenses(remoteExpenses);
       setLedgerEntries(remoteLedger);
       setOfflineDrafts(queuedDrafts);
+      setOfflineClaimDrafts(queuedClaims);
+      setOfflineServiceDrafts(queuedServices);
+      setPhase4Warranties(p4Bundle.warranties);
+      setPhase4Claims(p4Bundle.claims);
+      setPhase4Services(p4Bundle.services);
+      setPhase4DeliveryNotes(p4Bundle.deliveryNotes);
+      setPhase4Alerts(p4Bundle.alerts);
 
       let logs: AuditLog[] = [];
       if (perms.canViewAuditLogs) {
@@ -1340,6 +1407,13 @@ function AppContent() {
       setFinancialSettings(createDefaultFinancialSettings());
       setAuditLogs([]);
       setOfflineDrafts([]);
+      setOfflineClaimDrafts([]);
+      setOfflineServiceDrafts([]);
+      setPhase4Warranties([]);
+      setPhase4Claims([]);
+      setPhase4Services([]);
+      setPhase4DeliveryNotes([]);
+      setPhase4Alerts(null);
       navigatePath('/', true);
     };
     if (isLocalModeRef.current) {
@@ -1506,6 +1580,9 @@ function AppContent() {
       | 'sellingPriceEtb'
       | 'minStockLevel'
       | 'imageUrl'
+      | 'defaultWarrantyMonths'
+      | 'serviceIntervalMonths'
+      | 'serviceIntervalHours'
     >,
   ) => {
     if (!userProfile) return;
@@ -1884,6 +1961,7 @@ function AppContent() {
       quantity: number;
       unitPriceEtb: number;
       serialNumbers: string[];
+      warrantyMonths?: number;
     }>;
   }) => {
     if (!userProfile) return;
@@ -1940,6 +2018,7 @@ function AppContent() {
       quantity: number;
       unitPriceEtb: number;
       serialNumbers: string[];
+      warrantyMonths?: number;
     }>;
   }) => {
     if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return;
@@ -2046,6 +2125,101 @@ function AppContent() {
       activeSessionPinRef.current ?? undefined,
     );
     setOfflineDrafts(next);
+  };
+
+  // Phase 4 Encrypted Offline Draft Queue Handlers (Warranty Claims & Service Notes)
+  const handleSaveOfflineClaimDraft = async (
+    draftInput: Omit<OfflineWarrantyClaimDraft, 'id' | 'idempotencyKey' | 'createdAt' | 'updatedAt'>,
+  ) => {
+    if (!userProfile) return;
+    const nowIso = new Date().toISOString();
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `claim-${Date.now()}`;
+    const next = await enqueueOfflineWarrantyClaimDraft(
+      userProfile.uid,
+      { ...draftInput, id, idempotencyKey: id, createdAt: nowIso, updatedAt: nowIso },
+      activeSessionPinRef.current ?? undefined,
+    );
+    setOfflineClaimDrafts(next);
+  };
+
+  const handleDiscardOfflineClaimDraft = async (draftId: string) => {
+    if (!userProfile) return;
+    const next = await removeOfflineWarrantyClaimDraft(
+      userProfile.uid,
+      draftId,
+      activeSessionPinRef.current ?? undefined,
+    );
+    setOfflineClaimDrafts(next);
+  };
+
+  const handleSaveOfflineServiceDraft = async (
+    draftInput: Omit<OfflineServiceDraft, 'id' | 'idempotencyKey' | 'createdAt' | 'updatedAt'>,
+  ) => {
+    if (!userProfile) return;
+    const nowIso = new Date().toISOString();
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `srv-${Date.now()}`;
+    const next = await enqueueOfflineServiceDraft(
+      userProfile.uid,
+      { ...draftInput, id, idempotencyKey: id, createdAt: nowIso, updatedAt: nowIso },
+      activeSessionPinRef.current ?? undefined,
+    );
+    setOfflineServiceDrafts(next);
+  };
+
+  const handleDiscardOfflineServiceDraft = async (draftId: string) => {
+    if (!userProfile) return;
+    const next = await removeOfflineServiceDraft(
+      userProfile.uid,
+      draftId,
+      activeSessionPinRef.current ?? undefined,
+    );
+    setOfflineServiceDrafts(next);
+  };
+
+  const handleSyncOfflinePhase4Drafts = async () => {
+    if (!userProfile || !supabaseEnabled || isLocalModeRef.current) return;
+    for (const claim of offlineClaimDrafts) {
+      await createWarrantyClaimSupabase({
+        serialId: claim.serialId,
+        issueDescription: claim.issueDescription,
+        idempotencyKey: claim.idempotencyKey,
+      });
+      const remaining = await removeOfflineWarrantyClaimDraft(
+        userProfile.uid,
+        claim.id,
+        activeSessionPinRef.current ?? undefined,
+      );
+      setOfflineClaimDrafts(remaining);
+    }
+    for (const srv of offlineServiceDrafts) {
+      await recordServiceSupabase({
+        serialId: srv.serialId,
+        serviceType: srv.serviceType,
+        serviceDate: srv.serviceDate,
+        runningHours: srv.runningHours ?? null,
+        technicianUid: userProfile.uid,
+        technicianName: srv.technicianName,
+        workDescription: srv.workDescription,
+        spareParts: [],
+        isWarrantyCovered: srv.isWarrantyCovered,
+        chargeAmountEtb: srv.chargeAmountEtb,
+        createInvoiceDraft: srv.createInvoiceDraft,
+        idempotencyKey: srv.idempotencyKey,
+      });
+      const remaining = await removeOfflineServiceDraft(
+        userProfile.uid,
+        srv.id,
+        activeSessionPinRef.current ?? undefined,
+      );
+      setOfflineServiceDrafts(remaining);
+    }
+    await refreshSupabaseData(userProfile);
   };
 
   const handleConvertQuotation = async (
@@ -2442,6 +2616,7 @@ function AppContent() {
                   sales={sales}
                   importOrders={importOrders}
                   financialSummary={financialSummary}
+                  warrantyAlerts={phase4Alerts}
                   canViewPurchaseCosts={permissions.canViewPurchaseCosts}
                   canRegisterProduct={permissions.canRegisterProduct}
                   canViewImports={permissions.canViewImports}
@@ -2482,10 +2657,12 @@ function AppContent() {
               {activeView === 'serials' && (
                 <SerialUnitsView
                   language={language}
+                  company={companyProfile}
                   products={products}
                   serialUnits={serialUnits}
                   movements={movements}
                   canViewPurchaseCosts={permissions.canViewPurchaseCosts}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
                   onExpireStaleReservations={
                     supabaseEnabled &&
                     !isLocalMode &&
@@ -2493,6 +2670,41 @@ function AppContent() {
                       ? handleExpireStaleReservations
                       : undefined
                   }
+                />
+              )}
+
+              {activeView === 'warranty_service' && (
+                <WarrantyServiceDeliveryView
+                  language={language}
+                  company={companyProfile}
+                  currentUser={userProfile}
+                  products={products}
+                  serialUnits={serialUnits}
+                  sales={sales}
+                  customers={customers}
+                  financialSettings={financialSettings}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
+                  isOnline={isOnline}
+                  warranties={phase4Warranties}
+                  claims={phase4Claims}
+                  services={phase4Services}
+                  deliveryNotes={phase4DeliveryNotes}
+                  alerts={
+                    phase4Alerts ?? {
+                      generatedAt: new Date().toISOString(),
+                      daysAhead: 60,
+                      expiringWarranties: [],
+                      serviceDueUnits: [],
+                    }
+                  }
+                  offlineClaimDrafts={offlineClaimDrafts}
+                  offlineServiceDrafts={offlineServiceDrafts}
+                  onRefreshData={() => refreshSupabaseData(userProfile)}
+                  onSaveOfflineClaimDraft={handleSaveOfflineClaimDraft}
+                  onSaveOfflineServiceDraft={handleSaveOfflineServiceDraft}
+                  onDiscardOfflineClaimDraft={handleDiscardOfflineClaimDraft}
+                  onDiscardOfflineServiceDraft={handleDiscardOfflineServiceDraft}
+                  onSyncOfflinePhase4Drafts={handleSyncOfflinePhase4Drafts}
                 />
               )}
 

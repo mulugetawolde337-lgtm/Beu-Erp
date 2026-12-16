@@ -113,6 +113,9 @@ export interface Product {
   imageUrl: string;
   isSerialized: boolean;
   stockStatus: StockStatus;
+  defaultWarrantyMonths?: number;
+  serviceIntervalMonths?: number | null;
+  serviceIntervalHours?: number | null;
   createdByUid: string;
   createdAt: string;
   updatedAt: string;
@@ -139,6 +142,9 @@ export interface SerialUnit {
   reservedExpiresAt?: string;
   warrantyStartsAt?: string;
   warrantyMonths?: number;
+  lastServiceDate?: string;
+  nextServiceDate?: string;
+  runningHours?: number;
   supplierPurchaseOrderId?: string;
   createdByUid: string;
   createdAt: string;
@@ -258,6 +264,7 @@ export interface Customer {
 }
 
 export interface SaleLineItem {
+  id?: string;
   productId: string;
   productName: string;
   modelNumber: string;
@@ -265,6 +272,7 @@ export interface SaleLineItem {
   unitPriceEtb: number;
   unitCostEtb: number;
   serialNumbers: string[];
+  warrantyMonths?: number;
   lineTotalEtb: number;
 }
 
@@ -350,6 +358,8 @@ export interface FinancialSettings {
   periodLockBefore?: string;
   lastBackupAt?: string;
   backupPublicKeyPem?: string;
+  warrantyStartMode?: 'sale' | 'delivery';
+  warrantyReplacementMode?: 'carry_over' | 'restart';
   updatedByUid?: string;
   updatedAt: string;
 }
@@ -393,6 +403,269 @@ export interface DashboardMetrics {
   }>;
 }
 
+// Phase 4: Warranty Tracking, Service & Spare Parts History, Delivery Notes / Gate Passes
+export type WarrantyStartMode = 'sale' | 'delivery';
+export type WarrantyReplacementMode = 'carry_over' | 'restart';
+export type WarrantyStatus = 'pending_delivery' | 'active' | 'expired' | 'claimed' | 'void';
+
+export interface WarrantyRecord {
+  id: string;
+  serialId: string;
+  serialNumber: string;
+  productId: string;
+  productName: string;
+  modelNumber: string;
+  saleId: string;
+  invoiceNumber: string;
+  customerId: string;
+  customerName: string;
+  deliveryNoteId?: string;
+  startMode: WarrantyStartMode;
+  warrantyMonths: number;
+  startDate?: string;
+  expiryDate?: string;
+  status: WarrantyStatus;
+  replacedFromWarrantyId?: string;
+  voidReason: string;
+  voidedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type WarrantyClaimStatus = 'open' | 'under_review' | 'approved' | 'rejected' | 'resolved';
+export type WarrantyClaimResolutionType = '' | 'repaired' | 'replaced' | 'rejected' | 'other';
+
+export interface WarrantyClaimRecord {
+  id: string;
+  claimNumber: string;
+  warrantyId: string;
+  serialId: string;
+  serialNumber: string;
+  productName: string;
+  customerId: string;
+  customerName: string;
+  reportedByUid: string;
+  reportedByName: string;
+  reportedAt: string;
+  issueDescription: string;
+  status: WarrantyClaimStatus;
+  decisionNotes: string;
+  decidedByUid?: string;
+  decidedAt?: string;
+  resolutionType: WarrantyClaimResolutionType;
+  resolutionNotes: string;
+  replacementSerialId?: string;
+  replacementSerialNumber?: string;
+  claimCostEtb: number | null;
+  resolvedByUid?: string;
+  resolvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ServiceType = 'installation' | 'scheduled_maintenance' | 'repair' | 'inspection';
+
+export interface ServiceSparePartItem {
+  productId: string;
+  productName: string;
+  modelNumber: string;
+  warehouseId?: string;
+  quantity: number;
+}
+
+export interface ServiceRecord {
+  id: string;
+  serviceNumber: string;
+  serialId: string;
+  serialNumber: string;
+  productId: string;
+  productName: string;
+  modelNumber: string;
+  customerId?: string;
+  customerName: string;
+  serviceType: ServiceType;
+  serviceDate: string;
+  runningHours?: number;
+  technicianUid?: string;
+  technicianName: string;
+  workDescription: string;
+  sparePartsUsed: ServiceSparePartItem[];
+  partsCostEtb: number | null;
+  laborCostEtb: number | null;
+  isWarrantyCovered: boolean;
+  warrantyClaimId?: string;
+  chargeAmountEtb: number;
+  linkedSaleId?: string;
+  nextServiceDate?: string;
+  recordedByUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DeliveryNoteStatus = 'prepared' | 'dispatched' | 'delivered' | 'cancelled';
+
+export interface DeliveryNoteItemRecord {
+  id: string;
+  deliveryNoteId: string;
+  saleLineId: string;
+  productId: string;
+  productName: string;
+  modelNumber: string;
+  serialId?: string;
+  serialNumber: string;
+  quantity: number;
+  isActive: boolean;
+}
+
+export interface DeliveryNoteRecord {
+  id: string;
+  dnNumber: string;
+  saleId: string;
+  invoiceNumber: string;
+  customerId: string;
+  customerName: string;
+  warehouseId: string;
+  warehouseName: string;
+  branchCode: string;
+  status: DeliveryNoteStatus;
+  vehiclePlate: string;
+  driverName: string;
+  deliveryAddress: string;
+  dispatchedAt?: string;
+  deliveredAt?: string;
+  receiverName: string;
+  receiverPhoneLast4: string;
+  deliveryNoteRemarks: string;
+  cancelledReason: string;
+  cancelledAt?: string;
+  preparedByUid: string;
+  preparedByName: string;
+  confirmedByUid?: string;
+  confirmedByName?: string;
+  items: DeliveryNoteItemRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SerialTimelinePayload {
+  serial: {
+    id: string;
+    serialNo: string;
+    productId: string;
+    warehouseId: string;
+    warehouseName: string;
+    status: string;
+    soldSaleId?: string;
+    saleNumber?: string;
+    customerName?: string;
+    lastServiceDate?: string;
+    nextServiceDate?: string;
+    runningHours: number;
+    purchaseCostEtb: number | null;
+  };
+  product: {
+    id: string;
+    name: string;
+    brand: string;
+    modelNumber: string;
+    equipmentType: string;
+    powerKva: number;
+    sellingPriceEtb: number;
+    defaultWarrantyMonths: number;
+    serviceIntervalMonths: number | null;
+    serviceIntervalHours: number | null;
+  };
+  warranty: {
+    id: string;
+    status: WarrantyStatus;
+    startMode: WarrantyStartMode;
+    warrantyMonths: number;
+    startDate?: string;
+    expiryDate?: string;
+    voidReason?: string;
+  } | null;
+  claims: Array<{
+    id: string;
+    claimNumber: string;
+    status: WarrantyClaimStatus;
+    issueDescription: string;
+    decisionNotes: string;
+    resolutionType: WarrantyClaimResolutionType;
+    resolutionNotes: string;
+    replacementSerialId?: string;
+    reportedAt: string;
+    resolvedAt?: string;
+    claimCostEtb: number | null;
+  }>;
+  services: Array<{
+    id: string;
+    serviceNumber: string;
+    serviceType: ServiceType;
+    serviceDate: string;
+    runningHours?: number;
+    technicianName: string;
+    workDescription: string;
+    sparePartsUsed: ServiceSparePartItem[];
+    isWarrantyCovered: boolean;
+    chargeAmountEtb: number;
+    nextServiceDate?: string;
+    partsCostEtb: number | null;
+    laborCostEtb: number | null;
+  }>;
+  deliveries: Array<{
+    id: string;
+    dnNumber: string;
+    status: DeliveryNoteStatus;
+    driverName: string;
+    vehiclePlate: string;
+    deliveryAddress: string;
+    dispatchedAt?: string;
+    deliveredAt?: string;
+    receiverName: string;
+    receiverPhoneLast4: string;
+    createdAt: string;
+  }>;
+  movements: Array<{
+    id: string;
+    movementType: string;
+    quantityDelta: number;
+    reason: string;
+    referenceCode: string;
+    createdAt: string;
+  }>;
+}
+
+export interface WarrantyExpiryAlertItem {
+  warrantyId: string;
+  serialId: string;
+  serialNo: string;
+  productName: string;
+  modelNumber: string;
+  customerName: string;
+  expiryDate: string;
+  daysRemaining: number;
+  bucket: '30_days' | '60_days';
+  status: WarrantyStatus;
+}
+
+export interface ServiceDueAlertItem {
+  serialId: string;
+  serialNo: string;
+  productName: string;
+  modelNumber: string;
+  customerName: string;
+  nextServiceDate: string;
+  runningHours: number;
+  daysUntilDue: number;
+}
+
+export interface WarrantyExpiryAlertPayload {
+  generatedAt: string;
+  daysAhead: number;
+  expiringWarranties: WarrantyExpiryAlertItem[];
+  serviceDueUnits: ServiceDueAlertItem[];
+}
+
 export type ActiveView =
   | 'dashboard'
   | 'inventory'
@@ -403,4 +676,5 @@ export type ActiveView =
   | 'phase2_imports'
   | 'phase3_sales'
   | 'phase4_finance'
+  | 'warranty_service'
   | 'admin_backup';

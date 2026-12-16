@@ -10,6 +10,7 @@ import {
   Lock,
   Plus,
   Printer,
+  QrCode,
   Receipt,
   RotateCcw,
   Search,
@@ -20,6 +21,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { QrScannerModal } from './QrScannerModal';
 import {
   CompanyProfile,
   Customer,
@@ -83,6 +85,7 @@ interface SalesCustomersViewProps {
       quantity: number;
       unitPriceEtb: number;
       serialNumbers: string[];
+      warrantyMonths?: number;
     }>;
   }) => Promise<void>;
   onConvertQuotation: (
@@ -108,6 +111,7 @@ interface SalesCustomersViewProps {
       quantity: number;
       unitPriceEtb: number;
       serialNumbers: string[];
+      warrantyMonths?: number;
     }>;
   }) => Promise<void>;
   onFinalizeDraft?: (
@@ -198,8 +202,15 @@ export function SalesCustomersView({
   const [salePaymentAccount, setSalePaymentAccount] = useState<FinancialAccount>('Bank');
   const [saleNotes, setSaleNotes] = useState('');
   const [saleLines, setSaleLines] = useState<
-    Array<{ productId: string; quantity: string; unitPriceEtb: string; serialNumbers: string[] }>
+    Array<{
+      productId: string;
+      quantity: string;
+      unitPriceEtb: string;
+      warrantyMonths: string;
+      serialNumbers: string[];
+    }>
   >([]);
+  const [scanSaleLineIdx, setScanSaleLineIdx] = useState<number | null>(null);
 
   // Convert Quotation Modal
   const [convertTarget, setConvertTarget] = useState<SaleRecord | null>(null);
@@ -363,6 +374,7 @@ export function SalesCustomersView({
               productId: firstProd.id,
               quantity: '1',
               unitPriceEtb: String(firstProd.sellingPriceEtb),
+              warrantyMonths: String(firstProd.defaultWarrantyMonths ?? 12),
               serialNumbers: [],
             },
           ]
@@ -377,6 +389,7 @@ export function SalesCustomersView({
       quantity: Math.max(1, Math.trunc(Number(row.quantity) || 0)),
       unitPriceEtb: Math.max(0, Number(row.unitPriceEtb) || 0),
       serialNumbers: row.serialNumbers,
+      warrantyMonths: Math.max(0, Math.trunc(Number(row.warrantyMonths) || 0)),
     }));
 
   const handleCustomerSubmit = async (e: FormEvent) => {
@@ -1423,6 +1436,7 @@ export function SalesCustomersView({
                           productId: p.id,
                           quantity: '1',
                           unitPriceEtb: String(p.sellingPriceEtb),
+                          warrantyMonths: String(p.defaultWarrantyMonths ?? 12),
                           serialNumbers: [],
                         },
                       ]);
@@ -1447,7 +1461,7 @@ export function SalesCustomersView({
                   return (
                     <div key={idx} className="p-4 rounded-lg border border-neutral-200 space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                        <div className="sm:col-span-6">
+                        <div className="sm:col-span-5">
                           <select
                             value={line.productId}
                             onChange={(e) => {
@@ -1459,6 +1473,9 @@ export function SalesCustomersView({
                                         ...row,
                                         productId: e.target.value,
                                         unitPriceEtb: nextProd ? String(nextProd.sellingPriceEtb) : row.unitPriceEtb,
+                                        warrantyMonths: nextProd
+                                          ? String(nextProd.defaultWarrantyMonths ?? 12)
+                                          : row.warrantyMonths,
                                         serialNumbers: [],
                                       }
                                     : row,
@@ -1492,7 +1509,7 @@ export function SalesCustomersView({
                             className="w-full px-3 py-2 text-xs font-mono border border-neutral-300 rounded-lg"
                           />
                         </div>
-                        <div className="sm:col-span-3">
+                        <div className="sm:col-span-2">
                           <input
                             type="number"
                             min="0"
@@ -1507,6 +1524,24 @@ export function SalesCustomersView({
                               )
                             }
                             placeholder="Price ETB"
+                            className="w-full px-3 py-2 text-xs font-mono border border-neutral-300 rounded-lg"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={line.warrantyMonths}
+                            onChange={(e) =>
+                              setSaleLines((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, warrantyMonths: e.target.value } : row,
+                                ),
+                              )
+                            }
+                            title={t(language, 'fieldLineWarrantyMonths')}
+                            placeholder={t(language, 'fieldLineWarrantyMonths')}
                             className="w-full px-3 py-2 text-xs font-mono border border-neutral-300 rounded-lg"
                           />
                         </div>
@@ -1525,9 +1560,19 @@ export function SalesCustomersView({
 
                       {selectedProduct?.isSerialized && saleDocType === 'Invoice' && (
                         <div className="space-y-1.5">
-                          <p className="text-[11px] font-semibold text-neutral-600">
-                            {t(language, 'selectSerialsForSale')} ({line.serialNumbers.length} / {qtyNum})
-                          </p>
+                          <div className="flex items-center justify-between">
+                            <p className="text-[11px] font-semibold text-neutral-600">
+                              {t(language, 'selectSerialsForSale')} ({line.serialNumbers.length} / {qtyNum})
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setScanSaleLineIdx(idx)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B0C0E] hover:underline cursor-pointer"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>{t(language, 'scanSerialBtn')}</span>
+                            </button>
+                          </div>
                           {eligibleSerials.length === 0 ? (
                             <p className="text-[11px] text-red-700">{t(language, 'noAvailableSerials')}</p>
                           ) : (
@@ -2198,6 +2243,34 @@ export function SalesCustomersView({
           </div>
         </div>
       )}
+
+      <QrScannerModal
+        isOpen={scanSaleLineIdx !== null}
+        language={language}
+        onDetected={(code) => {
+          if (scanSaleLineIdx === null) return;
+          setSaleLines((prev) =>
+            prev.map((row, idx) => {
+              if (idx !== scanSaleLineIdx) return row;
+              const match = serialUnits.find(
+                (u) =>
+                  u.productId === row.productId &&
+                  u.serialNumber.toUpperCase() === code.toUpperCase() &&
+                  (u.status === SerialStatus.IN_STOCK || u.status === SerialStatus.RESERVED),
+              );
+              if (!match || row.serialNumbers.includes(match.serialNumber)) return row;
+              const nextSerials = [...row.serialNumbers, match.serialNumber];
+              const maxQty = Math.max(1, Math.trunc(Number(row.quantity) || 1));
+              return {
+                ...row,
+                quantity: nextSerials.length > maxQty ? String(nextSerials.length) : row.quantity,
+                serialNumbers: nextSerials,
+              };
+            }),
+          );
+        }}
+        onClose={() => setScanSaleLineIdx(null)}
+      />
     </div>
   );
 }

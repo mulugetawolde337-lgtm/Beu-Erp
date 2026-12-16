@@ -167,6 +167,12 @@ export async function fetchSupabaseCatalogWithStock(role: UserRole): Promise<Pro
     imageUrl: String(row.image_url ?? ''),
     isSerialized: Boolean(row.is_serialized),
     stockStatus: (row.stock_status as StockStatus) ?? StockStatus.IN_STOCK,
+    defaultWarrantyMonths:
+      row.default_warranty_months != null ? Number(row.default_warranty_months) : 12,
+    serviceIntervalMonths:
+      row.service_interval_months != null ? Number(row.service_interval_months) : null,
+    serviceIntervalHours:
+      row.service_interval_hours != null ? Number(row.service_interval_hours) : null,
     createdByUid: String(row.created_by_uid ?? ''),
     createdAt: String(row.created_at ?? new Date().toISOString()),
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
@@ -210,6 +216,9 @@ export async function fetchSupabaseSerialUnitsWithProducts(
       saleInvoiceId: row.sold_sale_id ? String(row.sold_sale_id) : undefined,
       warrantyStartsAt: row.warranty_starts_at ? String(row.warranty_starts_at) : undefined,
       warrantyMonths: row.warranty_months != null ? Number(row.warranty_months) : undefined,
+      lastServiceDate: row.last_service_date ? String(row.last_service_date) : undefined,
+      nextServiceDate: row.next_service_date ? String(row.next_service_date) : undefined,
+      runningHours: row.running_hours != null ? Number(row.running_hours) : 0,
       supplierPurchaseOrderId: row.supplier_po_id ? String(row.supplier_po_id) : undefined,
       createdByUid: String(row.created_by_uid ?? ''),
       createdAt: String(row.created_at ?? new Date().toISOString()),
@@ -256,10 +265,10 @@ export async function fetchSupabaseCustomersAndSales(params: {
   const saleLinesQuery = canCost
     ? supabase
         .from('sale_lines')
-        .select('id, sale_id, product_id, warehouse_id, quantity, unit_price_etb, unit_cost_etb, serial_numbers, line_total_etb')
+        .select('id, sale_id, product_id, warehouse_id, quantity, unit_price_etb, unit_cost_etb, serial_numbers, warranty_months, line_total_etb')
     : supabase
         .from('sale_lines')
-        .select('id, sale_id, product_id, warehouse_id, quantity, unit_price_etb, serial_numbers, line_total_etb');
+        .select('id, sale_id, product_id, warehouse_id, quantity, unit_price_etb, serial_numbers, warranty_months, line_total_etb');
 
   const [{ data: custRows }, { data: saleRows }, { data: lineRows }, { data: cnRows }] =
     await Promise.all([
@@ -300,6 +309,7 @@ export async function fetchSupabaseCustomersAndSales(params: {
     const prod = prodMap.get(String(l.product_id));
     const list = linesBySaleId.get(saleId) ?? [];
     list.push({
+      id: String(l.id),
       productId: String(l.product_id),
       productName: prod?.name ?? '',
       modelNumber: prod?.modelNumber ?? '',
@@ -309,6 +319,7 @@ export async function fetchSupabaseCustomersAndSales(params: {
       serialNumbers: Array.isArray(l.serial_numbers)
         ? l.serial_numbers.map((x) => String(x))
         : [],
+      warrantyMonths: l.warranty_months != null ? Number(l.warranty_months) : undefined,
       lineTotalEtb: Number(l.line_total_etb ?? 0),
     });
     linesBySaleId.set(saleId, list);
@@ -406,6 +417,9 @@ export async function registerProductSupabase(payload: RegisterProductPayload): 
     p_image_url: payload.imageUrl,
     p_opening_qty: payload.quantityOnHand,
     p_serial_numbers: payload.serialNumbers,
+    p_default_warranty_months: payload.defaultWarrantyMonths ?? 12,
+    p_service_interval_months: payload.serviceIntervalMonths ?? null,
+    p_service_interval_hours: payload.serviceIntervalHours ?? null,
   });
   if (error) throw new Error(error.message);
   return String(data);
@@ -431,6 +445,16 @@ export async function updateProductSupabase(
     selling_price_etb: updates.sellingPriceEtb ?? product.sellingPriceEtb,
     min_stock_level: updates.minStockLevel ?? product.minStockLevel,
     image_url: updates.imageUrl ?? product.imageUrl,
+    default_warranty_months:
+      updates.defaultWarrantyMonths ?? product.defaultWarrantyMonths ?? 12,
+    service_interval_months:
+      updates.serviceIntervalMonths !== undefined
+        ? updates.serviceIntervalMonths
+        : (product.serviceIntervalMonths ?? null),
+    service_interval_hours:
+      updates.serviceIntervalHours !== undefined
+        ? updates.serviceIntervalHours
+        : (product.serviceIntervalHours ?? null),
   };
   if (roleCanViewCosts(role) && updates.purchaseCostEtb !== undefined) {
     patch.purchase_cost_etb = updates.purchaseCostEtb;
@@ -512,6 +536,7 @@ export async function saveSaleDraftSupabase(input: {
     quantity: number;
     unitPriceEtb: number;
     serialNumbers: string[];
+    warrantyMonths?: number;
   }>;
 }): Promise<{ id: string; draft_token: string }> {
   assertOnlineForServerConfirmation();

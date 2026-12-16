@@ -192,7 +192,7 @@ export async function fetchSupabaseCompanyAndSettings(): Promise<{
     supabase
       .from('settings')
       .select(
-        'vat_rate_percent, quote_expiry_hours, max_unapproved_discount_percent, period_lock_before, last_backup_at, backup_public_key_pem, updated_by_uid, updated_at',
+        'vat_rate_percent, quote_expiry_hours, max_unapproved_discount_percent, period_lock_before, last_backup_at, backup_public_key_pem, warranty_start_mode, warranty_replacement_mode, updated_by_uid, updated_at',
       )
       .limit(1)
       .maybeSingle(),
@@ -224,6 +224,8 @@ export async function fetchSupabaseCompanyAndSettings(): Promise<{
     periodLockBefore: settingsRow?.period_lock_before ? String(settingsRow.period_lock_before) : undefined,
     lastBackupAt: settingsRow?.last_backup_at ? String(settingsRow.last_backup_at) : undefined,
     backupPublicKeyPem: settingsRow?.backup_public_key_pem ? String(settingsRow.backup_public_key_pem) : undefined,
+    warrantyStartMode: settingsRow?.warranty_start_mode === 'delivery' ? 'delivery' : 'sale',
+    warrantyReplacementMode: settingsRow?.warranty_replacement_mode === 'restart' ? 'restart' : 'carry_over',
     updatedByUid: settingsRow?.updated_by_uid ? String(settingsRow.updated_by_uid) : undefined,
     updatedAt: String(settingsRow?.updated_at ?? new Date().toISOString()),
   };
@@ -264,6 +266,12 @@ export async function fetchSupabaseProductsForRole(role: UserRole): Promise<Prod
     imageUrl: String(row.image_url ?? ''),
     isSerialized: Boolean(row.is_serialized),
     stockStatus: StockStatus.IN_STOCK,
+    defaultWarrantyMonths:
+      row.default_warranty_months != null ? Number(row.default_warranty_months) : 12,
+    serviceIntervalMonths:
+      row.service_interval_months != null ? Number(row.service_interval_months) : null,
+    serviceIntervalHours:
+      row.service_interval_hours != null ? Number(row.service_interval_hours) : null,
     createdByUid: String(row.created_by_uid ?? ''),
     createdAt: String(row.created_at ?? new Date().toISOString()),
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
@@ -290,6 +298,11 @@ export async function fetchSupabaseSerialUnitsForRole(role: UserRole): Promise<S
     purchaseCostEtb: canCost ? Number(row.purchase_cost_etb ?? 0) : 0,
     notes: String(row.notes ?? ''),
     saleInvoiceId: row.sold_sale_id ? String(row.sold_sale_id) : undefined,
+    warrantyStartsAt: row.warranty_starts_at ? String(row.warranty_starts_at) : undefined,
+    warrantyMonths: row.warranty_months != null ? Number(row.warranty_months) : undefined,
+    lastServiceDate: row.last_service_date ? String(row.last_service_date) : undefined,
+    nextServiceDate: row.next_service_date ? String(row.next_service_date) : undefined,
+    runningHours: row.running_hours != null ? Number(row.running_hours) : 0,
     supplierPurchaseOrderId: row.supplier_po_id ? String(row.supplier_po_id) : undefined,
     createdByUid: String(row.created_by_uid ?? ''),
     createdAt: String(row.created_at ?? new Date().toISOString()),

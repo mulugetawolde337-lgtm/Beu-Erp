@@ -15,6 +15,7 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  Wrench,
   X,
 } from 'lucide-react';
 import { ActiveView, CompanyProfile, Language, UserProfile, UserRole } from '../types/erp';
@@ -52,6 +53,7 @@ const MAIN_NAV: NavItem[] = [
   { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
   { id: 'inventory', labelKey: 'navInventory', icon: Package },
   { id: 'serials', labelKey: 'navSerials', icon: Hash },
+  { id: 'warranty_service', labelKey: 'navWarrantyService', icon: Wrench },
   { id: 'movements', labelKey: 'navMovements', icon: ArrowLeftRight },
   { id: 'reports', labelKey: 'navReports', icon: FileBarChart },
 ];

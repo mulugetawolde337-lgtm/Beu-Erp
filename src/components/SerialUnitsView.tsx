@@ -1,29 +1,47 @@
 import { useMemo, useState } from 'react';
-import { Hash, Search, History, X } from 'lucide-react';
-import { Language, Product, SerialStatus, SerialUnit, StockMovement } from '../types/erp';
+import { Hash, Search, History, QrCode, X } from 'lucide-react';
+import {
+  CompanyProfile,
+  Language,
+  Product,
+  SerialStatus,
+  SerialTimelinePayload,
+  SerialUnit,
+  StockMovement,
+} from '../types/erp';
 import { t, translateEnumLabel } from '../i18n/translations';
 import { formatEtb, getPowerUnitLabel } from '../utils/inventoryLogic';
+import { lookupSerialTimelineSupabase } from '../services/supabasePhase4';
+import { QrScannerModal } from './QrScannerModal';
+import { PrintableQrLabelItem, QrLabelPrintModal } from './QrLabelPrintModal';
 
 interface SerialUnitsViewProps {
   language: Language;
+  company?: CompanyProfile;
   products?: Product[];
   serialUnits: SerialUnit[];
   movements: StockMovement[];
   canViewPurchaseCosts: boolean;
+  supabaseMode?: boolean;
   onExpireStaleReservations?: () => Promise<number>;
 }
 
 export function SerialUnitsView({
   language,
+  company,
   products = [],
   serialUnits,
   movements,
   canViewPurchaseCosts,
+  supabaseMode = false,
   onExpireStaleReservations,
 }: SerialUnitsViewProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedUnit, setSelectedUnit] = useState<SerialUnit | null>(null);
+  const [unitTimeline, setUnitTimeline] = useState<SerialTimelinePayload | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [qrPrintItems, setQrPrintItems] = useState<PrintableQrLabelItem[]>([]);
   const [expiring, setExpiring] = useState(false);
   const [expireNotice, setExpireNotice] = useState<string | null>(null);
 
@@ -66,25 +84,54 @@ export function SerialUnitsView({
           </h1>
           <p className="text-sm text-neutral-600 mt-1">{t(language, 'serialsSubtitle')}</p>
         </div>
-        {onExpireStaleReservations && (
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            disabled={expiring}
-            onClick={async () => {
-              setExpiring(true);
-              setExpireNotice(null);
-              try {
-                const count = await onExpireStaleReservations();
-                setExpireNotice(`${t(language, 'staleReservationsExpiredNotice')} ${count}`);
-              } finally {
-                setExpiring(false);
-              }
-            }}
-            className="px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 disabled:opacity-50 self-start sm:self-auto cursor-pointer"
+            onClick={() => setScannerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 whitespace-nowrap cursor-pointer"
           >
-            {expiring ? '...' : t(language, 'expireStaleReservationsBtn')}
+            <QrCode className="w-3.5 h-3.5" />
+            <span>{t(language, 'scanSerialBtn')}</span>
           </button>
-        )}
+          {filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setQrPrintItems(
+                  filtered.slice(0, 60).map((u) => ({
+                    serialNumber: u.serialNumber,
+                    productName: u.productName,
+                    modelNumber: u.modelNumber,
+                    powerKva: u.powerKva,
+                  })),
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 whitespace-nowrap cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>{t(language, 'printQrLabelsBtn')}</span>
+            </button>
+          )}
+          {onExpireStaleReservations && (
+            <button
+              type="button"
+              disabled={expiring}
+              onClick={async () => {
+                setExpiring(true);
+                setExpireNotice(null);
+                try {
+                  const count = await onExpireStaleReservations();
+                  setExpireNotice(`${t(language, 'staleReservationsExpiredNotice')} ${count}`);
+                } finally {
+                  setExpiring(false);
+                }
+              }}
+              className="px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              {expiring ? '...' : t(language, 'expireStaleReservationsBtn')}
+            </button>
+          )}
+        </div>
       </div>
 
       {expireNotice && (
@@ -194,10 +241,35 @@ export function SerialUnitsView({
                     <td className="py-3 px-4 text-neutral-500 whitespace-nowrap tabular-nums">
                       {new Date(u.updatedAt).toLocaleDateString()}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                       <button
                         type="button"
-                        onClick={() => setSelectedUnit(u)}
+                        onClick={() =>
+                          setQrPrintItems([
+                            {
+                              serialNumber: u.serialNumber,
+                              productName: u.productName,
+                              modelNumber: u.modelNumber,
+                              powerKva: u.powerKva,
+                            },
+                          ])
+                        }
+                        aria-label={`Print QR label for ${u.serialNumber}`}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-neutral-300 text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-100 cursor-pointer"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedUnit(u);
+                          setUnitTimeline(null);
+                          if (supabaseMode) {
+                            void lookupSerialTimelineSupabase(u.serialNumber)
+                              .then(setUnitTimeline)
+                              .catch(() => {});
+                          }
+                        }}
                         aria-label={`Inspect history for ${u.serialNumber}`}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-neutral-300 text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-100 cursor-pointer"
                       >
@@ -270,6 +342,22 @@ export function SerialUnitsView({
                   {selectedUnit.notes}
                 </div>
               )}
+              {unitTimeline && (
+                <div className="p-3.5 rounded-lg border border-neutral-200 bg-neutral-50 text-xs space-y-2">
+                  <div className="font-bold text-[#0B0C0E]">{t(language, 'fullTimelineTitle')}</div>
+                  {unitTimeline.warranty && (
+                    <div>
+                      <span className="font-semibold">{t(language, 'tabWarrantiesClaims')}:</span>{' '}
+                      {translateEnumLabel(language, unitTimeline.warranty.status)} (
+                      {unitTimeline.warranty.startDate ?? '—'} → {unitTimeline.warranty.expiryDate ?? '—'})
+                    </div>
+                  )}
+                  <div className="text-neutral-600">
+                    Deliveries: {unitTimeline.deliveries.length} · Services: {unitTimeline.services.length} · Claims: {unitTimeline.claims.length}
+                  </div>
+                </div>
+              )}
+
               {unitMovements.length === 0 ? (
                 <p className="text-xs text-neutral-500">{t(language, 'noMovementsYet')}</p>
               ) : (
@@ -294,6 +382,21 @@ export function SerialUnitsView({
           </div>
         </div>
       )}
+
+      <QrScannerModal
+        isOpen={scannerOpen}
+        language={language}
+        onDetected={(code) => setSearch(code)}
+        onClose={() => setScannerOpen(false)}
+      />
+
+      <QrLabelPrintModal
+        isOpen={qrPrintItems.length > 0}
+        language={language}
+        companyName={company?.isConfigured ? company.companyName : t(language, 'brandName')}
+        items={qrPrintItems}
+        onClose={() => setQrPrintItems([])}
+      />
     </div>
   );
 }

@@ -217,4 +217,209 @@ export function clearOfflineDraftQueue(uid: string): void {
   if (typeof localStorage === 'undefined') return;
   localStorage.removeItem(`${OFFLINE_DRAFT_STORAGE_PREFIX}${uid}`);
   localStorage.removeItem(`${OFFLINE_DRAFT_KEY_PREFIX}${uid}`);
+  localStorage.removeItem(`${OFFLINE_CLAIM_STORAGE_PREFIX}${uid}`);
+  localStorage.removeItem(`${OFFLINE_SERVICE_STORAGE_PREFIX}${uid}`);
 }
+
+// ----------------------------------------------------------------------------
+// Phase 4 Encrypted Offline Draft Queues (Warranty Claims & Service Notes)
+// Note: Delivery confirmation and spare parts stock deduction require online
+// server execution. Warranty claims and service notes (without stock deduction)
+// can be queued offline with client idempotency keys and synced once online.
+// ----------------------------------------------------------------------------
+const OFFLINE_CLAIM_STORAGE_PREFIX = 'beu_erp_offline_claim_queue_v1_';
+const OFFLINE_SERVICE_STORAGE_PREFIX = 'beu_erp_offline_service_queue_v1_';
+
+export interface OfflineWarrantyClaimDraft {
+  id: string;
+  idempotencyKey: string;
+  serialId: string;
+  serialNumber: string;
+  issueDescription: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OfflineServiceDraft {
+  id: string;
+  idempotencyKey: string;
+  serialId: string;
+  serialNumber: string;
+  serviceType: 'installation' | 'scheduled_maintenance' | 'repair' | 'inspection';
+  serviceDate: string;
+  runningHours?: number;
+  technicianName: string;
+  workDescription: string;
+  isWarrantyCovered: boolean;
+  chargeAmountEtb: number;
+  createInvoiceDraft: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function sanitizeClaimDraft(draft: OfflineWarrantyClaimDraft): OfflineWarrantyClaimDraft {
+  return {
+    id: draft.id,
+    idempotencyKey: draft.idempotencyKey || draft.id,
+    serialId: draft.serialId,
+    serialNumber: String(draft.serialNumber ?? '').trim().toUpperCase(),
+    issueDescription: String(draft.issueDescription ?? '').trim(),
+    createdAt: draft.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function sanitizeServiceDraft(draft: OfflineServiceDraft): OfflineServiceDraft {
+  const validType =
+    draft.serviceType === 'installation' ||
+    draft.serviceType === 'scheduled_maintenance' ||
+    draft.serviceType === 'repair' ||
+    draft.serviceType === 'inspection'
+      ? draft.serviceType
+      : 'inspection';
+
+  return {
+    id: draft.id,
+    idempotencyKey: draft.idempotencyKey || draft.id,
+    serialId: draft.serialId,
+    serialNumber: String(draft.serialNumber ?? '').trim().toUpperCase(),
+    serviceType: validType,
+    serviceDate: String(draft.serviceDate ?? new Date().toISOString().slice(0, 10)).slice(0, 10),
+    runningHours:
+      draft.runningHours != null && Number.isFinite(Number(draft.runningHours))
+        ? Math.max(0, Math.trunc(Number(draft.runningHours)))
+        : undefined,
+    technicianName: String(draft.technicianName ?? '').trim(),
+    workDescription: String(draft.workDescription ?? '').trim(),
+    isWarrantyCovered: Boolean(draft.isWarrantyCovered),
+    chargeAmountEtb: Math.max(0, Number(draft.chargeAmountEtb) || 0),
+    createInvoiceDraft: Boolean(draft.createInvoiceDraft) && !Boolean(draft.isWarrantyCovered),
+    createdAt: draft.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function saveEncryptedList<T>(
+  storageKey: string,
+  uid: string,
+  items: T[],
+  pinPassphrase?: string,
+): Promise<void> {
+  if (typeof localStorage === 'undefined') return;
+  if (items.length === 0) {
+    localStorage.removeItem(storageKey);
+    return;
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveDraftAesKey(uid, salt, pinPassphrase);
+  const plainBytes = new TextEncoder().encode(JSON.stringify(items));
+  const cipherBuffer = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: iv as unknown as BufferSource },
+    key,
+    plainBytes as unknown as BufferSource,
+  );
+
+  const envelope: EncryptedDraftEnvelope = {
+    version: 1,
+    saltB64: toBase64(salt),
+    ivB64: toBase64(iv),
+    cipherB64: toBase64(new Uint8Array(cipherBuffer)),
+    updatedAt: new Date().toISOString(),
+  };
+  localStorage.setItem(storageKey, JSON.stringify(envelope));
+}
+
+async function loadEncryptedList<T>(
+  storageKey: string,
+  uid: string,
+  pinPassphrase?: string,
+): Promise<T[]> {
+  if (typeof localStorage === 'undefined') return [];
+  const raw = localStorage.getItem(storageKey);
+  if (!raw) return [];
+  try {
+    const envelope = JSON.parse(raw) as EncryptedDraftEnvelope;
+    if (!envelope?.cipherB64 || !envelope?.ivB64 || !envelope?.saltB64) return [];
+    const salt = fromBase64(envelope.saltB64);
+    const iv = fromBase64(envelope.ivB64);
+    const cipher = fromBase64(envelope.cipherB64);
+    const key = await deriveDraftAesKey(uid, salt, pinPassphrase);
+    const plainBuffer = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: iv as unknown as BufferSource },
+      key,
+      cipher as unknown as BufferSource,
+    );
+    const decoded = JSON.parse(new TextDecoder().decode(plainBuffer));
+    return Array.isArray(decoded) ? (decoded as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function loadOfflineWarrantyClaimDrafts(
+  uid: string,
+  pinPassphrase?: string,
+): Promise<OfflineWarrantyClaimDraft[]> {
+  return loadEncryptedList<OfflineWarrantyClaimDraft>(
+    `${OFFLINE_CLAIM_STORAGE_PREFIX}${uid}`,
+    uid,
+    pinPassphrase,
+  );
+}
+
+export async function enqueueOfflineWarrantyClaimDraft(
+  uid: string,
+  draft: OfflineWarrantyClaimDraft,
+  pinPassphrase?: string,
+): Promise<OfflineWarrantyClaimDraft[]> {
+  const existing = await loadOfflineWarrantyClaimDrafts(uid, pinPassphrase);
+  const next = [sanitizeClaimDraft(draft), ...existing.filter((d) => d.id !== draft.id)];
+  await saveEncryptedList(`${OFFLINE_CLAIM_STORAGE_PREFIX}${uid}`, uid, next, pinPassphrase);
+  return next;
+}
+
+export async function removeOfflineWarrantyClaimDraft(
+  uid: string,
+  draftId: string,
+  pinPassphrase?: string,
+): Promise<OfflineWarrantyClaimDraft[]> {
+  const existing = await loadOfflineWarrantyClaimDrafts(uid, pinPassphrase);
+  const next = existing.filter((d) => d.id !== draftId);
+  await saveEncryptedList(`${OFFLINE_CLAIM_STORAGE_PREFIX}${uid}`, uid, next, pinPassphrase);
+  return next;
+}
+
+export async function loadOfflineServiceDrafts(
+  uid: string,
+  pinPassphrase?: string,
+): Promise<OfflineServiceDraft[]> {
+  return loadEncryptedList<OfflineServiceDraft>(
+    `${OFFLINE_SERVICE_STORAGE_PREFIX}${uid}`,
+    uid,
+    pinPassphrase,
+  );
+}
+
+export async function enqueueOfflineServiceDraft(
+  uid: string,
+  draft: OfflineServiceDraft,
+  pinPassphrase?: string,
+): Promise<OfflineServiceDraft[]> {
+  const existing = await loadOfflineServiceDrafts(uid, pinPassphrase);
+  const next = [sanitizeServiceDraft(draft), ...existing.filter((d) => d.id !== draft.id)];
+  await saveEncryptedList(`${OFFLINE_SERVICE_STORAGE_PREFIX}${uid}`, uid, next, pinPassphrase);
+  return next;
+}
+
+export async function removeOfflineServiceDraft(
+  uid: string,
+  draftId: string,
+  pinPassphrase?: string,
+): Promise<OfflineServiceDraft[]> {
+  const existing = await loadOfflineServiceDrafts(uid, pinPassphrase);
+  const next = existing.filter((d) => d.id !== draftId);
+  await saveEncryptedList(`${OFFLINE_SERVICE_STORAGE_PREFIX}${uid}`, uid, next, pinPassphrase);
+  return next;
+}
+
