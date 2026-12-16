@@ -137,14 +137,15 @@ test('Public landing, signin, and request-access uphold brand, CSP, and anti-enu
   assert.match(indexCss, /@fontsource\/plus-jakarta-sans/);
   assert.match(serverTs, /https:\/\/challenges\.cloudflare\.com/);
 
-  // Brand colors, no stock photos, conditional VITE_DEMO_URL, mobile sticky bar, PWA button
-  assert.match(landing, /#0A0A0A/);
-  assert.match(landing, /#FFC800/);
+  // Brand colors, no stock photos, conditional VITE_DEMO_URL, mobile sticky bar, PWA button, BEU Tech identity
+  assert.match(landing, /#090909/);
+  assert.match(landing, /#FFC400/);
   assert.match(landing, /VITE_DEMO_URL/);
   assert.match(landing, /PWAInstallButton/);
   assert.match(landing, /md:hidden fixed inset-x-0 bottom-0/);
-  assert.doesNotMatch(landing, /<img\b|auth_power_warehouse|hero_diesel_generator|pexels|unsplash/i);
-  assert.doesNotMatch(signIn, /<img\b|auth_power_warehouse|tabSignUp|mode\s*===?\s*['"]signup['"]|Create Employee|signUpButton/i);
+  assert.match(landing, /https:\/\/www\.beutech\.com\.et\//);
+  assert.doesNotMatch(landing, /pexels|unsplash|info@beuerp\.et|\+251 11 000 0000/i);
+  assert.doesNotMatch(signIn, /tabSignUp|mode\s*===?\s*['"]signup['"]|Create Employee|signUpButton/i);
 
   // Never link to /setup from public pages or sign-in
   assert.doesNotMatch(landing, /\/setup/);

@@ -192,5 +192,5 @@ test('English and Amharic translations stay synchronized with generic login erro
     TRANSLATIONS.en.loginFooterSupport,
     'Need an account? Contact your system administrator.',
   );
-  assert.equal(TRANSLATIONS.en.developedBy, 'Developed by BEU.');
+  assert.equal(TRANSLATIONS.en.developedBy, 'Developed by BEU Tech.');
 });

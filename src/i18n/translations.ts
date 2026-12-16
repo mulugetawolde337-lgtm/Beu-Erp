@@ -6,7 +6,7 @@ export const TRANSLATIONS = {
     ...PUBLIC_TRANSLATIONS.en,
     brandName: 'BEU ERP',
     brandSubtitle: 'Enterprise Resource Planning',
-    developedBy: 'Developed by BEU.',
+    developedBy: 'Developed by BEU Tech.',
     languageLabel: 'Language',
     switchLanguage: 'አማርኛ',
     signInTitle: 'Welcome Back',
@@ -932,8 +932,8 @@ export const TRANSLATIONS = {
     langShortAm: 'አማ',
     langShortEn: 'EN',
     navBackHome: 'Back to Home',
-    heroKicker: 'Generator & Water Pump Trade ERP',
-    heroTitle: 'Manage generator & water pump imports, stock, sales, and accounts in one place.',
+    heroKicker: 'Industrial Business Management System',
+    heroTitle: 'Complete Control of Your Industrial Business.',
     heroSubtitle:
       'Built for Ethiopian importers and equipment distributors: serial-number unit control, multi-currency landed cost in ETB, invoiced sales with warranty tracking, and double-entry accounting.',
     heroSignInCta: 'Sign In',
@@ -944,7 +944,7 @@ export const TRANSLATIONS = {
       'Six core operational modules designed for physical serial tracking, Ethiopian Birr accounting, and clear staff permissions.',
     featSerialTitle: 'Serial-Number Inventory',
     featSerialDesc:
-      'Track every diesel generator and water pump unit from container arrival to warehouse transfer, reservation, sale, and service.',
+      'Track every industrial equipment unit from container arrival to warehouse transfer, reservation, sale, and service.',
     featImportTitle: 'Import & Landed Cost',
     featImportDesc:
       'Manage foreign currency purchase orders, letters of credit, freight, customs duty, clearing, and weighted unit cost allocation.',
@@ -986,9 +986,9 @@ export const TRANSLATIONS = {
     secNoSharedDesc:
       'Public sign-ups stay disabled. Every employee receives an individual account with forced initial password change and MFA protection for admins.',
     footerTagline: 'Equipment Inventory, Import Landed Cost & ETB Accounting Platform',
-    footerContactLabel: 'Operations Contact',
-    footerContactEmail: 'info@beuerp.et',
-    footerContactPhone: '+251 11 000 0000',
+    footerContactLabel: 'BEU Tech Support',
+    footerContactEmail: 'infobeutech@gmail.com',
+    footerContactPhone: '@Beutechsupport',
     footerRights: 'BEU ERP · Addis Ababa, Ethiopia',
     pwaInstallHint: 'Install this app on Android or desktop for quick offline-ready workspace launch.',
 
@@ -1053,7 +1053,7 @@ export const TRANSLATIONS = {
     ...PUBLIC_TRANSLATIONS.am,
     brandName: 'ቢዩ ኢአርፒ',
     brandSubtitle: 'የድርጅት ሃብት አስተዳደር ስርዓት',
-    developedBy: 'በ BEU የተዘጋጀ።',
+    developedBy: 'በ BEU Tech የተዘጋጀ።',
     languageLabel: 'ቋንቋ',
     switchLanguage: 'English',
     signInTitle: 'እንኳን ደህና መጡ',
@@ -1977,8 +1977,8 @@ export const TRANSLATIONS = {
     langShortAm: 'አማ',
     langShortEn: 'EN',
     navBackHome: 'ወደ መነሻ ገጽ ተመለስ',
-    heroKicker: 'የጀነሬተር እና የውሃ ፓምፕ ንግድ ERP',
-    heroTitle: 'የጀነሬተር እና የውሃ ፓምፕ አስመጪ፣ ክምችት፣ ሽያጭ እና ሂሳብ በአንድ ቦታ ያስተዳድሩ።',
+    heroKicker: 'የኢንዱስትሪ ንግድ አስተዳደር ስርዓት',
+    heroTitle: 'የንግድ ስራዎን በአንድ ቦታ ሙሉ በሙሉ ይቆጣጠሩ።',
     heroSubtitle:
       'ለኢትዮጵያውያን አስመጪዎች እና አከፋፋዮች የተዘጋጀ፦ በሴሪያል ቁጥር ክትትል፣ የማስመጫ ወጪ በብር ስሌት፣ የሽያጭ ደረሰኝ ከዋስትና ክትትል ጋር እና ድርብ ሂሳብ አያያዝ።',
     heroSignInCta: 'ግባ',
@@ -1989,7 +1989,7 @@ export const TRANSLATIONS = {
       'ለእያንዳንዱ መሳሪያ ሴሪያል ቁጥር፣ ለኢትዮጵያ ብር ሂሳብ አያያዝ እና ለሰራተኞች የስራ ድርሻ የተዘጋጁ ስድስት ዋና ክፍሎች።',
     featSerialTitle: 'የሴሪያል ቁጥር ክምችት',
     featSerialDesc:
-      'እያንዳንዱን ናፍጣ ጀነሬተር እና የውሃ ፓምፕ ከኮንቴይነር ገቢ ጀምሮ እስከ መጋዘን ዝውውር፣ ሽያጭ እና ጥገና በልዩ ሴሪያል ቁጥር ይከታተሉ።',
+      'እያንዳንዱን የኢንዱስትሪ መሳሪያ ከኮንቴይነር ገቢ ጀምሮ እስከ መጋዘን ዝውውር፣ ሽያጭ እና ጥገና በልዩ ሴሪያል ቁጥር ይከታተሉ።',
     featImportTitle: 'አስመጪ እና የማስመጫ ወጪ',
     featImportDesc:
       'የውጭ ምንዛሬ ግዢ ትዕዛዞችን፣ LC፣ የመርከብ ጭነት፣ የጉምሩክ ቀረጥ እና የአንድ እቃ ጠቅላላ ወጪ ስሌትን ያስተዳድሩ።',
@@ -2031,9 +2031,9 @@ export const TRANSLATIONS = {
     secNoSharedDesc:
       'በራስ መመዝገብ ዝግ ነው። እያንዳንዱ ሰራተኛ በመጀመሪያ ጊዜ የይለፍ ቃል መቀየር የሚጠይቅ የራሱ መለያ እና ለአስተዳዳሪ MFA አለው።',
     footerTagline: 'የመሳሪያ ክምችት፣ የማስመጫ ወጪ እና የብር ሂሳብ አስተዳደር ስርዓት',
-    footerContactLabel: 'የስራ ግንኙነት',
-    footerContactEmail: 'info@beuerp.et',
-    footerContactPhone: '+251 11 000 0000',
+    footerContactLabel: 'የBEU Tech ድጋፍ',
+    footerContactEmail: 'infobeutech@gmail.com',
+    footerContactPhone: '@Beutechsupport',
     footerRights: 'BEU ERP · አዲስ አበባ፣ ኢትዮጵያ',
     pwaInstallHint: 'በአንድሮይድ ወይም በኮምፒውተር ላይ በፍጥነት ለመክፈት መተግበሪያውን መጫን ይችላሉ።',
 

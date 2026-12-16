@@ -101,9 +101,10 @@ async function startServer() {
       'Permissions-Policy',
       'camera=(), microphone=(), geolocation=(), payment=()',
     );
-    const frameDirective = isProduction ? "frame-ancestors 'self';" : '';
+    const frameDirective = isProduction
+      ? "frame-ancestors 'self' https://aistudio.google.com https://*.usercontent.goog;"
+      : '';
     if (isProduction) {
-      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     res.setHeader(
