@@ -125,13 +125,13 @@ test('encrypted offline warranty claim & service draft queues preserve idempoten
   clearOfflineDraftQueue(uid);
 });
 
-test('cost-isolation guard strictly blocks salesperson and warehouse_employee', () => {
+test('cost-isolation guard strictly blocks salesperson, sales_manager, warehouse_manager, and warehouse_employee', () => {
   assert.equal(roleCanViewCosts(UserRole.SALESPERSON), false);
   assert.equal(roleCanViewCosts(UserRole.WAREHOUSE_EMPLOYEE), false);
+  assert.equal(roleCanViewCosts(UserRole.SALES_MANAGER), false);
+  assert.equal(roleCanViewCosts(UserRole.WAREHOUSE_MANAGER), false);
   assert.equal(roleCanViewCosts(UserRole.SUPER_ADMIN), true);
   assert.equal(roleCanViewCosts(UserRole.GENERAL_MANAGER), true);
-  assert.equal(roleCanViewCosts(UserRole.SALES_MANAGER), true);
-  assert.equal(roleCanViewCosts(UserRole.WAREHOUSE_MANAGER), true);
   assert.equal(roleCanViewCosts(UserRole.ACCOUNTANT), true);
 });
 

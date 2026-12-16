@@ -65,20 +65,32 @@ export function mapSupabaseAuthError(error: unknown): TranslationKey {
   const msg = raw.toLowerCase();
 
   if (msg.includes('supabase_not_configured')) return 'errSupabaseNotConfigured';
-  if (msg.includes('invalid login credentials') || msg.includes('invalid_credentials')) {
+  if (
+    msg.includes('invalid login credentials') ||
+    msg.includes('invalid_credentials') ||
+    msg.includes('account_not_provisioned') ||
+    msg.includes('email not confirmed') ||
+    msg.includes('user not found') ||
+    msg.includes('user_not_found')
+  ) {
     return 'errInvalidCredentials';
   }
   if (msg.includes('too many requests') || msg.includes('rate_limit') || msg.includes('rate limit')) {
     return 'errTooManyRequests';
   }
   if (msg.includes('user_banned') || msg.includes('account_deactivated') || msg.includes('suspended')) {
-    return 'errAccountDeactivated';
+    return 'errInvalidCredentials';
   }
-  if (msg.includes('account_not_provisioned')) return 'errAccountNotProvisioned';
   if (msg.includes('weak_password') || msg.includes('password should be')) return 'errWeakPassword';
   if (msg.includes('already registered') || msg.includes('already_exists')) return 'errEmailAlreadyInUse';
   if (msg.includes('setup_already_completed')) return 'errSetupAlreadyCompleted';
-  if (msg.includes('invalid_email') || msg.includes('unable to validate email')) return 'errInvalidEmail';
+  if (
+    msg.includes('invalid_email') ||
+    msg.includes('invalid email') ||
+    msg.includes('unable to validate email')
+  ) {
+    return 'errInvalidCredentials';
+  }
   if (msg.includes('unauthorized_role') || msg.includes('insufficient') || msg.includes('permission')) {
     return 'errPermissionDenied';
   }

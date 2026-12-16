@@ -101,6 +101,7 @@ interface FinanceAccountingViewProps {
     periodLockBefore?: string | null,
     clearPeriodLock?: boolean,
     vatInputEnabled?: boolean,
+    disableLegacyOfflineModes?: boolean,
   ) => Promise<void>;
   onRefreshData?: () => Promise<void>;
 }
@@ -257,12 +258,16 @@ export function FinanceAccountingView({
   const [allocationMethodInput, setAllocationMethodInput] = useState<'value' | 'weight'>(
     financialSettings.landedCostAllocationMethod ?? 'value',
   );
+  const [disableLegacyModesState, setDisableLegacyModesState] = useState(
+    Boolean(financialSettings.disableLegacyOfflineModes),
+  );
 
   useEffect(() => {
     setVatInput(String(financialSettings.vatRatePercent));
     setVatInputEnabledState(Boolean(financialSettings.vatInputEnabled));
     setPeriodLockInput(financialSettings.periodLockBefore ?? '');
     setAllocationMethodInput(financialSettings.landedCostAllocationMethod ?? 'value');
+    setDisableLegacyModesState(Boolean(financialSettings.disableLegacyOfflineModes));
   }, [financialSettings]);
 
   const loadAccountingData = useCallback(async () => {
@@ -688,6 +693,7 @@ export function FinanceAccountingView({
         periodLockInput.trim() || null,
         !periodLockInput.trim(),
         vatInputEnabledState,
+        supabaseMode && isSuperAdmin ? disableLegacyModesState : undefined,
       );
       if (supabaseMode) {
         await updateLandedCostAllocationSettingSupabase(allocationMethodInput);
@@ -2325,6 +2331,20 @@ export function FinanceAccountingView({
                   <span>{t(language, 'vatInputEnabledLabel')}</span>
                 </label>
                 <p className="text-[11px] text-neutral-600 pl-6">{t(language, 'vatInputEnabledHint')}</p>
+              </div>
+            )}
+            {supabaseMode && isSuperAdmin && (
+              <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 space-y-1.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#0B0C0E] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={disableLegacyModesState}
+                    onChange={(e) => setDisableLegacyModesState(e.target.checked)}
+                    className="w-4 h-4 accent-[#0B0C0E]"
+                  />
+                  <span>{t(language, 'legacyModesLockLabel')}</span>
+                </label>
+                <p className="text-[11px] text-neutral-700 pl-6">{t(language, 'legacyModesLockHint')}</p>
               </div>
             )}
             <div>

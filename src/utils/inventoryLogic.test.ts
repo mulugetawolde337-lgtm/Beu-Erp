@@ -129,44 +129,48 @@ test('serial number normalization and duplicate validation', () => {
   assert.deepEqual(valid.normalized, ['SN-BEU-002', 'SN-BEU-003']);
 });
 
-test('dashboard metrics compute totals directly from products and serial units', () => {
-  const metrics = computeDashboardMetrics(
-    [
-      sampleProduct,
-      {
-        ...sampleProduct,
-        id: 'p2',
-        quantityOnHand: 0,
-        quantityReserved: 0,
-        warehouseLocation: 'Adama Depot',
-        category: 'Portable Diesel',
-      },
-    ],
-    [
-      {
-        id: 'SN-1',
-        serialNumber: 'SN-1',
-        productId: 'p1',
-        productName: sampleProduct.name,
-        modelNumber: sampleProduct.modelNumber,
-        powerKva: 250,
-        warehouseLocation: 'Kaliti Hub',
-        status: SerialStatus.IN_STOCK,
-        purchaseCostEtb: 4000000,
-        notes: '',
-        createdByUid: 'u1',
-        createdAt: '2026-12-01T00:00:00.000Z',
-        updatedAt: '2026-12-01T00:00:00.000Z',
-      },
-    ],
-  );
+test('dashboard metrics compute totals directly from products and serial units, and zero valuation unless authorized', () => {
+  const testProducts = [
+    sampleProduct,
+    {
+      ...sampleProduct,
+      id: 'p2',
+      quantityOnHand: 0,
+      quantityReserved: 0,
+      warehouseLocation: 'Adama Depot',
+      category: 'Portable Diesel',
+    },
+  ];
+  const testSerials = [
+    {
+      id: 'SN-1',
+      serialNumber: 'SN-1',
+      productId: 'p1',
+      productName: sampleProduct.name,
+      modelNumber: sampleProduct.modelNumber,
+      powerKva: 250,
+      warehouseLocation: 'Kaliti Hub',
+      status: SerialStatus.IN_STOCK,
+      purchaseCostEtb: 4000000,
+      notes: '',
+      createdByUid: 'u1',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    },
+  ];
 
-  assert.equal(metrics.totalGeneratorsOnHand, 5);
-  assert.equal(metrics.totalReservedGenerators, 2);
-  assert.equal(metrics.totalAvailableGenerators, 3);
+  const hiddenValuation = computeDashboardMetrics(testProducts, testSerials);
+  assert.equal(hiddenValuation.totalGeneratorsOnHand, 5);
+  assert.equal(hiddenValuation.totalReservedGenerators, 2);
+  assert.equal(hiddenValuation.totalAvailableGenerators, 3);
+  assert.equal(hiddenValuation.totalInventoryValueEtb, 0);
+  assert.equal(hiddenValuation.warehouseBreakdown.every((w) => w.valueEtb === 0), true);
+  assert.equal(hiddenValuation.outOfStockCount, 1);
+  assert.equal(hiddenValuation.serializedUnitCount, 1);
+
+  const metrics = computeDashboardMetrics(testProducts, testSerials, true);
   assert.equal(metrics.totalInventoryValueEtb, 20000000);
-  assert.equal(metrics.outOfStockCount, 1);
-  assert.equal(metrics.serializedUnitCount, 1);
+  assert.equal(metrics.warehouseBreakdown.some((w) => w.valueEtb === 20000000), true);
 });
 
 test('RBAC matrix enforces strict role boundaries', () => {

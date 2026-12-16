@@ -1,7 +1,9 @@
 import { Language } from '../types/erp';
+import { PUBLIC_TRANSLATIONS } from './publicTranslations';
 
 export const TRANSLATIONS = {
   en: {
+    ...PUBLIC_TRANSLATIONS.en,
     brandName: 'BEU ERP',
     brandSubtitle: 'Enterprise Resource Planning',
     developedBy: 'Developed by BEU.',
@@ -471,7 +473,7 @@ export const TRANSLATIONS = {
     errNoPermission: 'You do not have permission to perform this action.',
     errInvalidEmail: 'Please enter a valid work email address.',
     errPasswordRequired: 'Please enter your password.',
-    errInvalidCredentials: 'Invalid email address or password. Please verify and try again.',
+    errInvalidCredentials: 'Wrong email or password',
     errTooManyRequests: 'Too many failed attempts. Please wait a few minutes or reset your password.',
     errAccountDeactivated: 'Your employee account has been deactivated. Contact your Super Administrator.',
     errAccountNotProvisioned:
@@ -919,8 +921,136 @@ export const TRANSLATIONS = {
       'Cannot close period while Reconciliation Check has differences. Resolve differences or use Super Admin MFA override.',
     errCostLineAlreadyPaid: 'This import cost line has already been paid.',
     errCostLineNotFound: 'Import cost line not found.',
+    categoryUnitsBreakdownTitle: 'Stock Units by Category',
+    legacyModesLockLabel: 'Disable Local Offline & Firestore Modes (Live Supabase Only)',
+    legacyModesLockHint:
+      'Once Supabase is live with real company data, enable this lock so staff cannot switch into browser-local or Firestore calculation paths.',
+    legacyModesDisabledNotice:
+      'Local Offline and Firestore modes are disabled by the Super Administrator for live Supabase company operations.',
+
+    // Phase 6: Public Landing Page, Access Requests & Approval Workflow
+    langShortAm: 'አማ',
+    langShortEn: 'EN',
+    navBackHome: 'Back to Home',
+    heroKicker: 'Generator & Water Pump Trade ERP',
+    heroTitle: 'Manage generator & water pump imports, stock, sales, and accounts in one place.',
+    heroSubtitle:
+      'Built for Ethiopian importers and equipment distributors: serial-number unit control, multi-currency landed cost in ETB, invoiced sales with warranty tracking, and double-entry accounting.',
+    heroSignInCta: 'Sign In',
+    heroRequestAccessCta: 'Request Access',
+    heroTryDemoCta: 'Try Demo',
+    featuresSectionTitle: 'Everything needed for equipment operations',
+    featuresSectionSubtitle:
+      'Six core operational modules designed for physical serial tracking, Ethiopian Birr accounting, and clear staff permissions.',
+    featSerialTitle: 'Serial-Number Inventory',
+    featSerialDesc:
+      'Track every diesel generator and water pump unit from container arrival to warehouse transfer, reservation, sale, and service.',
+    featImportTitle: 'Import & Landed Cost',
+    featImportDesc:
+      'Manage foreign currency purchase orders, letters of credit, freight, customs duty, clearing, and weighted unit cost allocation.',
+    featSalesTitle: 'Sales with Warranty',
+    featSalesDesc:
+      'Create quotations and invoices locked to physical serial numbers, enforce credit limits, and start warranty terms on sale or delivery.',
+    featDeliveryTitle: 'Delivery & Service',
+    featDeliveryDesc:
+      'Issue warehouse gate passes and delivery notes, track installation, scheduled maintenance hours, spare parts, and warranty claims.',
+    featAccountingTitle: 'Accounting in ETB',
+    featAccountingDesc:
+      'Double-entry Chart of Accounts, immutable journal posting, monthly period locks, AR/AP aging, and trial balance reconciliation.',
+    featReportsTitle: 'Operational Reports',
+    featReportsDesc:
+      'Export CSV ledgers, print inventory balances, review profit & loss statements, and verify warehouse-to-GL valuation parity.',
+    howItWorksTitle: 'How It Works',
+    howItWorksSubtitle: 'Controlled onboarding from request to daily warehouse and financial execution.',
+    step1Title: '1. Request Authorized Access',
+    step1Desc:
+      'Staff members submit their name, contact number, and department role request through the verified access form.',
+    step2Title: '2. Administrator Review & Approval',
+    step2Desc:
+      'A Super Administrator reviews requests with two-factor authentication, assigns the exact role, and shares temporary login credentials directly.',
+    step3Title: '3. Sign In & Work by Role',
+    step3Desc:
+      'Staff sign in, set a personal password on first entry, and operate within strict department boundaries.',
+    securitySectionTitle: 'Built for Accountability & Security',
+    securitySectionSubtitle: 'Financial and inventory controls enforced at the database level.',
+    secRbacTitle: 'Role-Based Access',
+    secRbacDesc:
+      'Seven dedicated roles isolate purchase costs, financial ledgers, and administrative controls from front-office views.',
+    secAuditTitle: 'Tamper-Evident Audit Trail',
+    secAuditDesc:
+      'Every stock adjustment, invoice, price change, and approval is linked in an immutable hash-chained audit log.',
+    secEncryptedTitle: 'Encrypted Data & Backups',
+    secEncryptedDesc:
+      'Sensitive phone and customer details are encrypted on the server with RSA-4096 + AES-256 encrypted backup exports.',
+    secNoSharedTitle: 'No Shared Accounts',
+    secNoSharedDesc:
+      'Public sign-ups stay disabled. Every employee receives an individual account with forced initial password change and MFA protection for admins.',
+    footerTagline: 'Equipment Inventory, Import Landed Cost & ETB Accounting Platform',
+    footerContactLabel: 'Operations Contact',
+    footerContactEmail: 'info@beuerp.et',
+    footerContactPhone: '+251 11 000 0000',
+    footerRights: 'BEU ERP · Addis Ababa, Ethiopia',
+    pwaInstallHint: 'Install this app on Android or desktop for quick offline-ready workspace launch.',
+
+    // Request Access Form
+    requestAccessTitle: 'Request Employee Access',
+    requestAccessSubtitle:
+      'BEU ERP has no public self-registration. Submit your details for review by your Super Administrator.',
+    reqFullNameLabel: 'Full Name *',
+    reqFullNamePlaceholder: 'e.g. Samuel Tesfaye',
+    reqPhoneLabel: 'Phone Number *',
+    reqPhonePlaceholder: '+251 91 122 3344 or 0911223344',
+    reqEmailLabel: 'Work Email (optional if phone is given)',
+    reqEmailPlaceholder: 'name@company.com',
+    reqDepartmentLabel: 'Department / Role Wanted *',
+    reqDeptSalesperson: 'Salesperson',
+    reqDeptSalesManager: 'Sales Manager',
+    reqDeptWarehouseEmployee: 'Warehouse Staff',
+    reqDeptWarehouseManager: 'Warehouse Manager',
+    reqDeptAccountant: 'Accountant / Finance',
+    reqDeptGeneralManager: 'General Manager',
+    reqMessageLabel: 'Short Message (Optional)',
+    reqMessagePlaceholder: 'Branch location or brief context for your access request...',
+    reqSubmitButton: 'Submit Access Request',
+    reqSubmitting: 'Submitting request...',
+    reqSuccessTitle: 'Request Submitted',
+    reqSuccessMessage: 'We received your request. The administrator will contact you.',
+    reqSubmitAnother: 'Submit Another Request',
+    reqValidationContact: 'Please enter a valid full name and Ethiopian/international phone number or email.',
+    reqTurnstileLabel: 'Human Verification',
+    reqTurnstileMissing: 'Complete the security verification challenge before submitting.',
+    reqTurnstileNotConfigured: 'Security verification key is not configured for this environment.',
+    reqRateLimitedError: 'Too many requests from your device or contact info. Please wait before trying again.',
+
+    // Admin Access Requests Review Tab
+    tabAccessRequests: 'Access Requests',
+    accessRequestsTitle: 'Staff Access Requests',
+    accessRequestsSubtitle: 'Review incoming employee access requests with two-factor authentication. Approving opens employee provisioning and reveals a one-time temporary password.',
+    noAccessRequests: 'No access requests received yet.',
+    colRequester: 'Requester',
+    colContactInfo: 'Phone & Email',
+    colRequestedDept: 'Requested Dept / Role',
+    colRequestStatus: 'Status',
+    statusPending: 'Pending',
+    statusApproved: 'Approved',
+    statusRejected: 'Rejected',
+    approveProvisionBtn: 'Approve & Provision',
+    rejectRequestBtn: 'Reject',
+    rejectModalTitle: 'Reject Access Request',
+    rejectModalDesc: 'Optionally add an internal audit note explaining why this request was rejected.',
+    decisionNoteLabel: 'Decision Note (Optional)',
+    decisionNotePlaceholder: 'e.g. Not on active branch roster / duplicate request',
+    confirmRejectBtn: 'Confirm Rejection',
+    accessRequestRejectedNotice: 'Access request rejected and recorded in audit trail.',
+    oneTimePasswordModalTitle: 'Employee Account Provisioned',
+    oneTimePasswordWarning:
+      'Share this temporary password securely by phone or Telegram. It will not be shown again.',
+    copyPasswordBtn: 'Copy Password',
+    copiedPasswordBadge: 'Copied',
+    cleanupRejectedRequestsLabel: 'Expired Rejected Access Requests (> 90 days)',
   },
   am: {
+    ...PUBLIC_TRANSLATIONS.am,
     brandName: 'ቢዩ ኢአርፒ',
     brandSubtitle: 'የድርጅት ሃብት አስተዳደር ስርዓት',
     developedBy: 'በ BEU የተዘጋጀ።',
@@ -1390,7 +1520,7 @@ export const TRANSLATIONS = {
     errNoPermission: 'ይህን እርምጃ ለመፈጸም ፈቃድ የለዎትም።',
     errInvalidEmail: 'እባክዎ ትክክለኛ የሥራ ኢሜይል አድራሻ ያስገቡ።',
     errPasswordRequired: 'እባክዎ የይለፍ ቃልዎን ያስገቡ።',
-    errInvalidCredentials: 'ኢሜይል ወይም የይለፍ ቃል ትክክል አይደለም። እባክዎ አረጋግጠው እንደገና ይሞክሩ።',
+    errInvalidCredentials: 'ኢሜይል ወይም የይለፍ ቃል ተሳስቷል',
     errTooManyRequests: 'በተደጋጋሚ ስህተት ስለተሞከረ ለጥቂት ደቂቃዎች ይጠብቁ ወይም የይለፍ ቃል ይቀይሩ።',
     errAccountDeactivated: 'የሠራተኛ መለያዎ ታግዷል። እባክዎ ዋና አስተዳዳሪውን ያነጋግሩ።',
     errAccountNotProvisioned:
@@ -1836,6 +1966,133 @@ export const TRANSLATIONS = {
       'የማስታረቂያ ፍተሻ ልዩነት እያለ ወሩን መዝጋት አይቻልም። ልዩነቱን ያስተካክሉ ወይም የዋና አስተዳዳሪ MFA ማለፊያ ይጠቀሙ።',
     errCostLineAlreadyPaid: 'ይህ የማስመጣት ወጪ መስመር ቀድሞ ተከፍሏል።',
     errCostLineNotFound: 'የማስመጣት ወጪ መስመር አልተገኘም።',
+    categoryUnitsBreakdownTitle: 'የክምችት ብዛት በምድብ',
+    legacyModesLockLabel: 'የአካባቢ ኦፍላይን እና Firestore ሁነታዎችን አግድ (Supabase ብቻ)',
+    legacyModesLockHint:
+      'Supabase ከእውነተኛ የድርጅት መረጃ ጋር ሲጀመር ሰራተኞች ወደ የአካባቢ ወይም Firestore ስሌት እንዳይገቡ ይህን መቆለፊያ ያብሩ።',
+    legacyModesDisabledNotice:
+      'የአካባቢ ኦፍላይን እና Firestore ሁነታዎች በዋና አስተዳዳሪ ለቀጥታ Supabase ስራዎች ታግደዋል።',
+
+    // Phase 6: Public Landing Page, Access Requests & Approval Workflow
+    langShortAm: 'አማ',
+    langShortEn: 'EN',
+    navBackHome: 'ወደ መነሻ ገጽ ተመለስ',
+    heroKicker: 'የጀነሬተር እና የውሃ ፓምፕ ንግድ ERP',
+    heroTitle: 'የጀነሬተር እና የውሃ ፓምፕ አስመጪ፣ ክምችት፣ ሽያጭ እና ሂሳብ በአንድ ቦታ ያስተዳድሩ።',
+    heroSubtitle:
+      'ለኢትዮጵያውያን አስመጪዎች እና አከፋፋዮች የተዘጋጀ፦ በሴሪያል ቁጥር ክትትል፣ የማስመጫ ወጪ በብር ስሌት፣ የሽያጭ ደረሰኝ ከዋስትና ክትትል ጋር እና ድርብ ሂሳብ አያያዝ።',
+    heroSignInCta: 'ግባ',
+    heroRequestAccessCta: 'መግቢያ ጠይቅ',
+    heroTryDemoCta: 'ማሳያ ይሞክሩ',
+    featuresSectionTitle: 'ለመሳሪያ ንግድ ስራ የሚያስፈልጉ ዋና ክፍሎች',
+    featuresSectionSubtitle:
+      'ለእያንዳንዱ መሳሪያ ሴሪያል ቁጥር፣ ለኢትዮጵያ ብር ሂሳብ አያያዝ እና ለሰራተኞች የስራ ድርሻ የተዘጋጁ ስድስት ዋና ክፍሎች።',
+    featSerialTitle: 'የሴሪያል ቁጥር ክምችት',
+    featSerialDesc:
+      'እያንዳንዱን ናፍጣ ጀነሬተር እና የውሃ ፓምፕ ከኮንቴይነር ገቢ ጀምሮ እስከ መጋዘን ዝውውር፣ ሽያጭ እና ጥገና በልዩ ሴሪያል ቁጥር ይከታተሉ።',
+    featImportTitle: 'አስመጪ እና የማስመጫ ወጪ',
+    featImportDesc:
+      'የውጭ ምንዛሬ ግዢ ትዕዛዞችን፣ LC፣ የመርከብ ጭነት፣ የጉምሩክ ቀረጥ እና የአንድ እቃ ጠቅላላ ወጪ ስሌትን ያስተዳድሩ።',
+    featSalesTitle: 'ሽያጭ ከዋስትና ጋር',
+    featSalesDesc:
+      'ከእውነተኛ ሴሪያል ቁጥር ጋር የተያያዘ የዋጋ ማቅረቢያ እና ደረሰኝ ያውጡ፣ የብድር ገደብ ይቆጣጠሩ እና ዋስትና ይከታተሉ።',
+    featDeliveryTitle: 'ርክክብ እና የጥገና አገልግሎት',
+    featDeliveryDesc:
+      'የመጋዘን መውጫ ደረሰኝ (Gate Pass) ያውጡ፣ የተከላ ስራን፣ የሰዓት መደበኛ ጥገናን እና የመለዋወጫ ወጪን ይመዝግቡ።',
+    featAccountingTitle: 'የብር (ETB) ሂሳብ አያያዝ',
+    featAccountingDesc:
+      'የሂሳብ መደብ (COA)፣ የማይሰረዝ ጆርናል መዝገብ፣ የወር መዝጊያ ቁልፍ፣ የደንበኛ እና አቅራቢ እዳ ዕድሜ እና ሚዛን ማስታረቂያ።',
+    featReportsTitle: 'የስራ እና ፋይናንስ ሪፖርቶች',
+    featReportsDesc:
+      'የCSV መዝገብ ያውርዱ፣ የክምችት እና የትርፍ/ኪሳራ ሪፖርት ያትሙ፣ እንዲሁም የመጋዘንና የሂሳብ ሚዛን ትክክለኛነትን ያረጋግጡ።',
+    howItWorksTitle: 'ስርዓቱ እንዴት ይሰራል',
+    howItWorksSubtitle: 'ከመግቢያ ጥያቄ እስከ ዕለታዊ የመጋዘን እና የሂሳብ ስራ ድረስ ቁጥጥር ያለው አሰራር።',
+    step1Title: '1. የተፈቀደ መግቢያ ይጠይቁ',
+    step1Desc:
+      'ሰራተኞች ስማቸውን፣ ስልክ ቁጥራቸውን እና የሚፈልጉትን የስራ ክፍል በማረጋገጫ ቅጹ በኩል ያስገባሉ።',
+    step2Title: '2. የአስተዳዳሪ ግምገማ እና ፈቃድ',
+    step2Desc:
+      'ዋና አስተዳዳሪ በባለሁለት ደረጃ ማረጋገጫ ጥያቄውን ገምግሞ ሚና ይሰጣል እና ጊዜያዊ መግቢያውን በስልክ ያጋራል።',
+    step3Title: '3. በሚናዎ ይግቡ እና ይስሩ',
+    step3Desc:
+      'ሰራተኛው በመጀመሪያ መግቢያ የግል የይለፍ ቃል አዘጋጅቶ በተፈቀደለት የስራ ክፍል ወሰን ውስጥ ብቻ ይሰራል።',
+    securitySectionTitle: 'ለተጠያቂነት እና ለደህንነት የተገነባ',
+    securitySectionSubtitle: 'የፋይናንስ እና የክምችት ቁጥጥሮች በዳታቤዝ ደረጃ የተጠበቁ ናቸው።',
+    secRbacTitle: 'በሚና የተገደበ ፈቃድ',
+    secRbacDesc:
+      'ሰባት የተለያዩ የስራ ሚናዎች የግዢ ዋጋን፣ የሂሳብ መዝገቦችን እና የአስተዳዳሪ ቁጥጥርን ከሌሎች ክፍሎች ይለያሉ።',
+    secAuditTitle: 'የማይበላሽ የኦዲት መዝገብ',
+    secAuditDesc:
+      'እያንዳንዱ የክምችት እንቅስቃሴ፣ ደረሰኝ፣ የዋጋ ለውጥ እና ፈቃድ በሃሽ ሰንሰለት በተሳሰረ የኦዲት መዝገብ ይቀመጣል።',
+    secEncryptedTitle: 'የተመሰጠረ መረጃ እና ምትኬ',
+    secEncryptedDesc:
+      'የስልክ እና የደንበኛ መረጃዎች በሰርቨር ላይ ይመሰጠራሉ፤ ምትኬዎችም በRSA-4096 + AES-256 ተመስጥረው ይቀመጣሉ።',
+    secNoSharedTitle: 'የጋራ መግቢያ የለም',
+    secNoSharedDesc:
+      'በራስ መመዝገብ ዝግ ነው። እያንዳንዱ ሰራተኛ በመጀመሪያ ጊዜ የይለፍ ቃል መቀየር የሚጠይቅ የራሱ መለያ እና ለአስተዳዳሪ MFA አለው።',
+    footerTagline: 'የመሳሪያ ክምችት፣ የማስመጫ ወጪ እና የብር ሂሳብ አስተዳደር ስርዓት',
+    footerContactLabel: 'የስራ ግንኙነት',
+    footerContactEmail: 'info@beuerp.et',
+    footerContactPhone: '+251 11 000 0000',
+    footerRights: 'BEU ERP · አዲስ አበባ፣ ኢትዮጵያ',
+    pwaInstallHint: 'በአንድሮይድ ወይም በኮምፒውተር ላይ በፍጥነት ለመክፈት መተግበሪያውን መጫን ይችላሉ።',
+
+    // Request Access Form
+    requestAccessTitle: 'የሰራተኛ መግቢያ ይጠይቁ',
+    requestAccessSubtitle:
+      'BEU ERP ላይ በራስ መመዝገብ አይቻልም። ዋና አስተዳዳሪው እንዲፈቅድልዎ መረጃዎን ከታች ይላኩ።',
+    reqFullNameLabel: 'ሙሉ ስም *',
+    reqFullNamePlaceholder: 'ለምሳሌ ሳሙኤል ተስፋዬ',
+    reqPhoneLabel: 'ስልክ ቁጥር *',
+    reqPhonePlaceholder: '+251 91 122 3344 ወይም 0911223344',
+    reqEmailLabel: 'የሥራ ኢሜይል (ስልክ ካለ አማራጭ ነው)',
+    reqEmailPlaceholder: 'name@company.com',
+    reqDepartmentLabel: 'የሚፈልጉት የሥራ ክፍል / ሚና *',
+    reqDeptSalesperson: 'የሽያጭ ባለሙያ',
+    reqDeptSalesManager: 'የሽያጭ ሥራ አስኪያጅ',
+    reqDeptWarehouseEmployee: 'የመጋዘን ሠራተኛ',
+    reqDeptWarehouseManager: 'የመጋዘን ሥራ አስኪያጅ',
+    reqDeptAccountant: 'ሂሳብ ሹም / ፋይናንስ',
+    reqDeptGeneralManager: 'ዋና ሥራ አስኪያጅ',
+    reqMessageLabel: 'አጭር መልዕክት (አማራጭ)',
+    reqMessagePlaceholder: 'ቅርንጫፍ ወይም ስለ ስራዎ አጭር ማብራሪያ...',
+    reqSubmitButton: 'የመግቢያ ጥያቄ ላክ',
+    reqSubmitting: 'ጥያቄው በመላክ ላይ...',
+    reqSuccessTitle: 'ጥያቄዎ ደርሷል',
+    reqSuccessMessage: 'ጥያቄዎ ደርሶናል። አስተዳዳሪው በቅርቡ ያነጋግርዎታል።',
+    reqSubmitAnother: 'ሌላ ጥያቄ ላክ',
+    reqValidationContact: 'እባክዎ ሙሉ ስም እና ትክክለኛ የስልክ ቁጥር ወይም ኢሜይል ያስገቡ።',
+    reqTurnstileLabel: 'የደህንነት ማረጋገጫ',
+    reqTurnstileMissing: 'ጥያቄውን ከመላክዎ በፊት የደህንነት ማረጋገጫውን ያጠናቅቁ።',
+    reqTurnstileNotConfigured: 'ለዚህ አካባቢ የደህንነት ማረጋገጫ ቁልፍ ገና አልተሞላም።',
+    reqRateLimitedError: 'ከዚህ መሳሪያ ወይም ስልክ/ኢሜይል በተደጋጋሚ ጥያቄ ተልኳል። እባክዎ ትንሽ ቆይተው ይሞክሩ።',
+
+    // Admin Access Requests Review Tab
+    tabAccessRequests: 'የመግቢያ ጥያቄዎች',
+    accessRequestsTitle: 'የሰራተኞች የመግቢያ ጥያቄዎች',
+    accessRequestsSubtitle: 'የመጡ ጥያቄዎችን በMFA ያረጋግጡ። ሲያጸድቁ የሰራተኛ መለያ መፍጠሪያ ይከፈታል እና አንድ ጊዜ ብቻ የሚታይ ጊዜያዊ የይለፍ ቃል ይሰጣል።',
+    noAccessRequests: 'እስካሁን የመጣ የመግቢያ ጥያቄ የለም።',
+    colRequester: 'ጠያቂ',
+    colContactInfo: 'ስልክ እና ኢሜይል',
+    colRequestedDept: 'የተጠየቀ ክፍል / ሚና',
+    colRequestStatus: 'ሁኔታ',
+    statusPending: 'በመጠባበቅ ላይ',
+    statusApproved: 'ጸድቋል',
+    statusRejected: 'ውድቅ ተደርጓል',
+    approveProvisionBtn: 'አጽድቅና መለያ ፍጠር',
+    rejectRequestBtn: 'ውድቅ አድርግ',
+    rejectModalTitle: 'የመግቢያ ጥያቄን ውድቅ አድርግ',
+    rejectModalDesc: 'ጥያቄው ውድቅ የተደረገበትን ምክንያት በአማራጭ ለኦዲት መዝገብ ያስገቡ።',
+    decisionNoteLabel: 'የውሳኔ ማስታወሻ (አማራጭ)',
+    decisionNotePlaceholder: 'ለምሳሌ የቅርንጫፍ ሰራተኛ አይደለም / ተደጋጋሚ ጥያቄ',
+    confirmRejectBtn: 'ውድቅ ማድረጉን አረጋግጥ',
+    accessRequestRejectedNotice: 'የመግቢያ ጥያቄው ውድቅ ተደርጎ በኦዲት መዝገብ ተመዝግቧል።',
+    oneTimePasswordModalTitle: 'የሰራተኛ መለያ ተፈጥሯል',
+    oneTimePasswordWarning:
+      'ይህን ጊዜያዊ የይለፍ ቃል በስልክ ወይም በቴሌግራም በጥንቃቄ ያጋሩ። እንደገና አይታይም።',
+    copyPasswordBtn: 'የይለፍ ቃል ቅዳ',
+    copiedPasswordBadge: 'ተቀድቷል',
+    cleanupRejectedRequestsLabel: 'ጊዜያቸው ያለፈ ውድቅ የተደረጉ ጥያቄዎች (> 90 ቀናት)',
   },
 } as const;
 

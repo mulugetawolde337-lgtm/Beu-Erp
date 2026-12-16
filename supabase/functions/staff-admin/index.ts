@@ -122,6 +122,9 @@ Deno.serve(async (req: Request) => {
       const phone = String(body?.phone ?? '').trim();
       const role = String(body?.role ?? '');
       const department = String(body?.department ?? 'Operations').trim();
+      const preferredLanguage = body?.preferredLanguage === 'en' ? 'en' : 'am';
+      const accessRequestId = String(body?.accessRequestId ?? '').trim();
+      const decisionNote = String(body?.decisionNote ?? '').trim().slice(0, 400);
       const setupMode = body?.setupMode === 'email_setup' ? 'email_setup' : 'initial_password';
       const rawPassword = typeof body?.initialPassword === 'string' ? body.initialPassword : '';
 
@@ -133,6 +136,20 @@ Deno.serve(async (req: Request) => {
       }
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
         return jsonResponse(400, { error: 'INVALID_EMAIL' });
+      }
+
+      if (accessRequestId) {
+        const { data: reqRow, error: reqErr } = await adminClient
+          .from('access_requests')
+          .select('id, status')
+          .eq('id', accessRequestId)
+          .single();
+        if (reqErr || !reqRow) {
+          return jsonResponse(404, { error: 'ACCESS_REQUEST_NOT_FOUND' });
+        }
+        if (reqRow.status !== 'pending') {
+          return jsonResponse(409, { error: 'ACCESS_REQUEST_ALREADY_DECIDED' });
+        }
       }
 
       const initialPassword =
@@ -169,7 +186,7 @@ Deno.serve(async (req: Request) => {
         department,
         status: 'active',
         must_change_password: true,
-        preferred_language: 'en',
+        preferred_language: preferredLanguage,
         created_by_uid: actor.id,
       });
 
@@ -188,13 +205,27 @@ Deno.serve(async (req: Request) => {
         entity_type: 'profile',
         entity_id: newUid,
         summary: `Provisioned staff account for ${displayName} (${email || phone}) with role ${role}`,
-        metadata: { role, department, must_change_password: true },
+        metadata: { role, department, must_change_password: true, access_request_id: accessRequestId || null },
       });
+
+      if (accessRequestId) {
+        const { error: approveErr } = await adminClient.rpc('approve_access_request_server', {
+          p_request_id: accessRequestId,
+          p_user_id: newUid,
+          p_role: role,
+          p_note: decisionNote,
+          p_actor_uid: actor.id,
+        });
+        if (approveErr) {
+          return jsonResponse(400, { error: approveErr.message });
+        }
+      }
 
       return jsonResponse(201, {
         ok: true,
         userId: newUid,
-        temporaryPassword: setupMode === 'email_setup' ? initialPassword : null,
+        temporaryPassword: initialPassword,
+        accessRequestId: accessRequestId || null,
       });
     }
 

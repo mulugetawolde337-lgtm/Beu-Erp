@@ -304,6 +304,7 @@ export function calculateStockOperation(
 export function computeDashboardMetrics(
   products: Product[],
   serialUnits: SerialUnit[],
+  includeValuation = false,
 ): DashboardMetrics {
   let totalGeneratorsOnHand = 0;
   let totalReservedGenerators = 0;
@@ -318,7 +319,7 @@ export function computeDashboardMetrics(
   for (const p of products) {
     totalGeneratorsOnHand += p.quantityOnHand;
     totalReservedGenerators += p.quantityReserved;
-    const costValue = p.quantityOnHand * p.purchaseCostEtb;
+    const costValue = includeValuation ? p.quantityOnHand * p.purchaseCostEtb : 0;
     const retailValue = p.quantityOnHand * p.sellingPriceEtb;
     totalInventoryValueEtb += costValue;
     totalRetailValueEtb += retailValue;
@@ -348,11 +349,11 @@ export function computeDashboardMetrics(
 
   const warehouseBreakdown = Array.from(warehouseMap.entries())
     .map(([warehouse, stats]) => ({ warehouse, ...stats }))
-    .sort((a, b) => b.valueEtb - a.valueEtb);
+    .sort((a, b) => (includeValuation ? b.valueEtb - a.valueEtb : b.units - a.units));
 
   const categoryBreakdown = Array.from(categoryMap.entries())
     .map(([category, stats]) => ({ category, ...stats }))
-    .sort((a, b) => b.valueEtb - a.valueEtb);
+    .sort((a, b) => (includeValuation ? b.valueEtb - a.valueEtb : b.units - a.units));
 
   const serializedActiveCount = serialUnits.filter((u) => u.status !== SerialStatus.SOLD).length;
 
@@ -360,7 +361,7 @@ export function computeDashboardMetrics(
     totalGeneratorsOnHand,
     totalAvailableGenerators: Math.max(0, totalGeneratorsOnHand - totalReservedGenerators),
     totalReservedGenerators,
-    totalInventoryValueEtb,
+    totalInventoryValueEtb: includeValuation ? totalInventoryValueEtb : 0,
     totalRetailValueEtb,
     activeSkuCount: products.length,
     serializedUnitCount: serializedActiveCount,

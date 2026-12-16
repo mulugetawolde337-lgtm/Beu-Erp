@@ -84,7 +84,7 @@ export const ROLE_PERMISSION_MATRIX: Record<UserRole, RolePermissions> = {
     canTransferStock: true,
     canAdjustStock: true,
     canReserveStock: true,
-    canViewPurchaseCosts: true,
+    canViewPurchaseCosts: false,
     canExportReports: true,
     canManageUsers: false,
     canManageCompany: false,
@@ -126,12 +126,12 @@ export const ROLE_PERMISSION_MATRIX: Record<UserRole, RolePermissions> = {
     canTransferStock: false,
     canAdjustStock: false,
     canReserveStock: true,
-    canViewPurchaseCosts: true,
+    canViewPurchaseCosts: false,
     canExportReports: true,
     canManageUsers: false,
     canManageCompany: false,
     canViewAuditLogs: false,
-    canViewImports: true,
+    canViewImports: false,
     canManageImports: false,
     canViewSales: true,
     canRegisterSales: true,
@@ -303,7 +303,7 @@ export function resolveEntryRoute(params: {
   orgConfigured: boolean;
   isAuthenticated: boolean;
   pathname: string;
-}): 'login' | 'setup' | 'app' {
+}): 'landing' | 'signin' | 'request_access' | 'setup' | 'app' {
   const normalizedPath = params.pathname.replace(/\/+$/, '') || '/';
   if (params.isAuthenticated) {
     if (!params.orgConfigured && normalizedPath === '/setup') {
@@ -311,11 +311,15 @@ export function resolveEntryRoute(params: {
     }
     return 'app';
   }
-  if (normalizedPath === '/login') {
-    return 'login';
+  if (normalizedPath === '/setup') {
+    return !params.orgConfigured ? 'setup' : 'landing';
   }
-  if (!params.orgConfigured) {
-    return 'setup';
+  if (normalizedPath === '/signin' || normalizedPath === '/login') {
+    return 'signin';
   }
-  return 'login';
+  if (normalizedPath === '/request-access') {
+    return 'request_access';
+  }
+  return 'landing';
 }
+

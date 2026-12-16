@@ -81,6 +81,24 @@ test('allocateImportLandedCosts distributes freight, customs, and other costs pr
   assert.equal(result.items[0].unitLandedCostEtb, 1320000);
   // P30: (1,200,000 + 120,000) / 2 = 660,000 per unit
   assert.equal(result.items[1].unitLandedCostEtb, 660000);
+
+  // Ugly non-divisible overhead (1000 across 3 equal 1000 FOB lines => 333.33 + 333.33 + 333.34 = 1000.00)
+  const ugly = allocateImportLandedCosts({
+    items: [
+      { productId: 'a', productName: 'A', modelNumber: 'A1', isSerialized: false, quantity: 1, unitForeignCost: 10 },
+      { productId: 'b', productName: 'B', modelNumber: 'B1', isSerialized: false, quantity: 1, unitForeignCost: 10 },
+      { productId: 'c', productName: 'C', modelNumber: 'C1', isSerialized: false, quantity: 1, unitForeignCost: 10 },
+    ],
+    exchangeRateToEtb: 100,
+    freightCostEtb: 1000,
+    customsDutyEtb: 0,
+    otherCostsEtb: 0,
+  });
+  const sumLineTotal = Number(ugly.items.reduce((s, it) => s + (it.lineLandedTotalEtb ?? 0), 0).toFixed(2));
+  const sumOverhead = Number(ugly.items.reduce((s, it) => s + (it.allocatedOverheadEtb ?? 0), 0).toFixed(2));
+  assert.equal(sumOverhead, 1000);
+  assert.equal(sumLineTotal, ugly.totalLandedCostEtb);
+  assert.equal(ugly.items[2].allocatedOverheadEtb, 333.34);
 });
 
 test('Phase 2-4 full lifecycle: import receipt, serial-locked sale with seller attribution, payments, expenses, P&L, and backup restore', async () => {

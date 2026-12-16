@@ -70,11 +70,13 @@ export function DashboardView({
   onQuickStockAction,
   onNavigate,
 }: DashboardViewProps) {
-  const metrics = computeDashboardMetrics(products, serialUnits);
+  const metrics = computeDashboardMetrics(products, serialUnits, canViewPurchaseCosts);
   const recentSales = sales.filter((s) => s.docType === 'Invoice').slice(0, 5);
   const activeShipmentsCount = importOrders.filter((o) => o.status !== 'Received').length;
   const maxWarehouseValue = Math.max(1, ...metrics.warehouseBreakdown.map((w) => w.valueEtb));
+  const maxWarehouseUnits = Math.max(1, ...metrics.warehouseBreakdown.map((w) => w.units));
   const maxCategoryValue = Math.max(1, ...metrics.categoryBreakdown.map((c) => c.valueEtb));
+  const maxCategoryUnits = Math.max(1, ...metrics.categoryBreakdown.map((c) => c.units));
   const recentMovements = movements.slice(0, 6);
 
   const backupAgeMs = lastBackupAt ? Date.now() - Date.parse(lastBackupAt) : Number.POSITIVE_INFINITY;
@@ -476,8 +478,10 @@ export function DashboardView({
             </div>
             <div className="space-y-3.5">
               {metrics.warehouseBreakdown.map((item) => {
-                const widthPct =
-                  item.units === 0 ? 0 : Math.max(4, Math.round((item.valueEtb / maxWarehouseValue) * 100));
+                const ratio = canViewPurchaseCosts
+                  ? item.valueEtb / maxWarehouseValue
+                  : item.units / maxWarehouseUnits;
+                const widthPct = item.units === 0 ? 0 : Math.max(4, Math.round(ratio * 100));
                 return (
                   <div key={item.warehouse} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
@@ -503,12 +507,16 @@ export function DashboardView({
 
           <div className="pt-5 border-t border-neutral-200">
             <h3 className="font-display text-sm font-bold text-[#0B0C0E] mb-3">
-              {t(language, 'categoryBreakdownTitle')}
+              {canViewPurchaseCosts
+                ? t(language, 'categoryBreakdownTitle')
+                : t(language, 'categoryUnitsBreakdownTitle')}
             </h3>
             <div className="space-y-3">
               {metrics.categoryBreakdown.map((cat) => {
-                const widthPct =
-                  cat.units === 0 ? 0 : Math.max(4, Math.round((cat.valueEtb / maxCategoryValue) * 100));
+                const ratio = canViewPurchaseCosts
+                  ? cat.valueEtb / maxCategoryValue
+                  : cat.units / maxCategoryUnits;
+                const widthPct = cat.units === 0 ? 0 : Math.max(4, Math.round(ratio * 100));
                 return (
                   <div key={cat.category} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">

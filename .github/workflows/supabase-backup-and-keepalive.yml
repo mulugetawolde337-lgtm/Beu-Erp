@@ -90,6 +90,11 @@ jobs:
             --schema=public \
             --file="$PUBLIC_DUMP"
 
+          pg_restore --list "$PUBLIC_DUMP" | grep -q "TABLE DATA public access_requests" || {
+            echo "ERROR: public.access_requests missing from pg_dump!"
+            exit 1
+          }
+
           pg_dump "$SUPABASE_DB_URL" \
             --format=custom \
             --data-only \

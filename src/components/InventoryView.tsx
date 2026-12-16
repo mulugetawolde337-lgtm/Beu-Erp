@@ -86,7 +86,9 @@ export function InventoryView({
         case 'kva_desc':
           return b.powerKva - a.powerKva;
         case 'value_desc':
-          return b.quantityOnHand * b.purchaseCostEtb - a.quantityOnHand * a.purchaseCostEtb;
+          return permissions.canViewPurchaseCosts
+            ? b.quantityOnHand * b.purchaseCostEtb - a.quantityOnHand * a.purchaseCostEtb
+            : b.quantityOnHand * b.sellingPriceEtb - a.quantityOnHand * a.sellingPriceEtb;
         case 'stock_asc':
           return (
             getAvailableQuantity(a.quantityOnHand, a.quantityReserved) -
@@ -98,7 +100,16 @@ export function InventoryView({
       }
     });
     return list;
-  }, [products, search, equipmentFilter, categoryFilter, warehouseFilter, statusFilter, sortBy]);
+  }, [
+    products,
+    search,
+    equipmentFilter,
+    categoryFilter,
+    warehouseFilter,
+    statusFilter,
+    sortBy,
+    permissions.canViewPurchaseCosts,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -229,7 +240,9 @@ export function InventoryView({
           >
             <option value="name">{t(language, 'sortName')}</option>
             <option value="kva_desc">{t(language, 'sortKvaDesc')}</option>
-            <option value="value_desc">{t(language, 'sortValueDesc')}</option>
+            {permissions.canViewPurchaseCosts && (
+              <option value="value_desc">{t(language, 'sortValueDesc')}</option>
+            )}
             <option value="stock_asc">{t(language, 'sortStockAsc')}</option>
           </select>
         </div>

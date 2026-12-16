@@ -780,15 +780,17 @@ export function ImportsSuppliersView({
                 <Building2 className="w-4 h-4" />
                 <span>{t(language, 'addSupplierBtn')}</span>
               </button>
-              <button
-                type="button"
-                onClick={openPoModal}
-                disabled={suppliers.length === 0 || products.length === 0}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] disabled:opacity-50 whitespace-nowrap cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{t(language, 'newImportPoBtn')}</span>
-              </button>
+              {permissions.canViewPurchaseCosts && (
+                <button
+                  type="button"
+                  onClick={openPoModal}
+                  disabled={suppliers.length === 0 || products.length === 0}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{t(language, 'newImportPoBtn')}</span>
+                </button>
+              )}
             </>
           )}
           {supabaseMode && permissions.canViewFinance && permissions.canManageExpenses && (
@@ -1085,7 +1087,7 @@ export function ImportsSuppliersView({
                                 </span>
                               </button>
                             )}
-                          {o.status === 'Received' && remaining <= 0.01 && (
+                          {permissions.canViewPurchaseCosts && o.status === 'Received' && remaining <= 0.01 && (
                             <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>{t(language, 'settledLabel')}</span>
@@ -1818,8 +1820,8 @@ export function ImportsSuppliersView({
                         {item.productName} ({item.modelNumber})
                       </span>
                       <span className="font-mono font-bold text-[#0B0C0E] tabular-nums">
-                        {t(language, 'qtyRemainingLabel')}: {remaining}/{item.quantity} ·{' '}
-                        {formatEtb(item.unitLandedCostEtb)}/unit
+                        {t(language, 'qtyRemainingLabel')}: {remaining}/{item.quantity}
+                        {permissions.canViewPurchaseCosts ? ` · ${formatEtb(item.unitLandedCostEtb)}/unit` : ''}
                       </span>
                     </div>
                     {supabaseMode && remaining > 0 && (

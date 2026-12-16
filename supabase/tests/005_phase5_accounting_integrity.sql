@@ -31,6 +31,8 @@ DECLARE
   v_admin_uid uuid := gen_random_uuid();
   v_acc_uid uuid := gen_random_uuid();
   v_salesperson_uid uuid := gen_random_uuid();
+  v_sales_mgr_uid uuid := gen_random_uuid();
+  v_wh_mgr_uid uuid := gen_random_uuid();
   v_wh_emp_uid uuid := gen_random_uuid();
   v_missing_sp text;
   v_seq_count integer;
@@ -50,6 +52,7 @@ DECLARE
   v_cust_a uuid;
   v_cust_b uuid;
   v_gen_id uuid;
+  v_gen_wt_id uuid;
   v_pump_id uuid;
   v_po1 jsonb;
   v_po1_id uuid;
@@ -106,6 +109,7 @@ DECLARE
   v_po2_freight_id uuid;
   v_po2_grn jsonb;
   v_gen_weighted numeric(14,2);
+  v_cn_s1 jsonb;
   v_s_disc_draft jsonb;
   v_s_disc_id uuid;
   v_s_round_draft jsonb;
@@ -116,6 +120,24 @@ DECLARE
   v_prev_yr integer := EXTRACT(YEAR FROM (date_trunc('month', CURRENT_DATE) - interval '5 days'))::integer;
   v_prev_mo integer := EXTRACT(MONTH FROM (date_trunc('month', CURRENT_DATE) - interval '5 days'))::integer;
   v_je_var jsonb;
+
+  -- Pre-Phase 6 remainder rounding, role isolation & legacy mode lock variables
+  v_rnd_p1_id uuid;
+  v_rnd_p2_id uuid;
+  v_rnd_p3_id uuid;
+  v_po_rnd_val jsonb;
+  v_po_rnd_val_id uuid;
+  v_po_rnd_wt jsonb;
+  v_po_rnd_wt_id uuid;
+  v_sum_alloc numeric(14,2);
+  v_sum_landed numeric(14,2);
+  v_sum_rec_landed numeric(14,2);
+  v_sum_rec_merch numeric(14,2);
+  v_sum_rec_over numeric(14,2);
+  v_sum_serial_cost numeric(14,2);
+  v_lookup jsonb;
+  v_boot jsonb;
+  v_role_rec record;
 BEGIN
   -- --------------------------------------------------------------------------
   -- 1. MANDATORY AUDIT: Every SECURITY DEFINER function sets search_path = ''
@@ -151,6 +173,8 @@ BEGIN
     (v_admin_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5admin@beu.et', 'x', now(), '{}', '{}', now(), now()),
     (v_acc_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5acc@beu.et', 'x', now(), '{}', '{}', now(), now()),
     (v_salesperson_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5sales@beu.et', 'x', now(), '{}', '{}', now(), now()),
+    (v_sales_mgr_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5sm@beu.et', 'x', now(), '{}', '{}', now(), now()),
+    (v_wh_mgr_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5wm@beu.et', 'x', now(), '{}', '{}', now(), now()),
     (v_wh_emp_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5wh@beu.et', 'x', now(), '{}', '{}', now(), now());
 
   INSERT INTO public.profiles (id, email, display_name, role, department, status, must_change_password)
@@ -158,6 +182,8 @@ BEGIN
     (v_admin_uid, 'ph5admin@beu.et', 'Phase 5 Super Admin', 'super_admin', 'Management', 'active', false),
     (v_acc_uid, 'ph5acc@beu.et', 'Phase 5 Accountant', 'accountant', 'Finance', 'active', false),
     (v_salesperson_uid, 'ph5sales@beu.et', 'Phase 5 Salesperson', 'salesperson', 'Sales', 'active', false),
+    (v_sales_mgr_uid, 'ph5sm@beu.et', 'Phase 5 Sales Manager', 'sales_manager', 'Sales', 'active', false),
+    (v_wh_mgr_uid, 'ph5wm@beu.et', 'Phase 5 Warehouse Manager', 'warehouse_manager', 'Warehouse', 'active', false),
     (v_wh_emp_uid, 'ph5wh@beu.et', 'Phase 5 Warehouse Staff', 'warehouse_employee', 'Warehouse', 'active', false);
 
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal2')::text, true);
@@ -183,6 +209,14 @@ BEGIN
     ARRAY[]::text[], 12, 6, 250
   );
   PERFORM public.update_product_weight_server(v_gen_id, 1200);
+
+  v_gen_wt_id := public.register_product_and_opening_stock(
+    'Generator', 'BEU Phase5 Weight-Test 100kVA Gen', 'Perkins', 'PH5-GWT-' || substr(v_admin_uid::text, 1, 6),
+    'Industrial Generators', '100kVA Weight Ref', 100, 'Diesel', 'Perkins',
+    0, 1400000, 1, true, 'Kaliti Main Hub', '', 0,
+    ARRAY[]::text[], 12, 6, 250
+  );
+  PERFORM public.update_product_weight_server(v_gen_wt_id, 1200);
 
   v_pump_id := public.register_product_and_opening_stock(
     'Water Pump', 'BEU Phase5 4in Dewatering Pump', 'Honda', 'PH5-WP4-' || substr(v_admin_uid::text, 1, 6),
@@ -345,12 +379,8 @@ BEGIN
     ASSERT v_err LIKE '%CREDIT_LIMIT_EXCEEDED%', format('Expected CREDIT_LIMIT_EXCEEDED, got: %s', v_err);
   END;
 
-  -- Test serialized credit note marks serial 'returned' and voids warranty
-  PERFORM public.issue_credit_note(v_s1_id, 'Serial return verification', 'Bank', true);
-  SELECT status INTO v_sn_status FROM public.serial_numbers WHERE serial_no = 'PH5-GEN-01';
-  ASSERT v_sn_status = 'returned', format('Expected PH5-GEN-01 status returned, got %s', v_sn_status);
-  SELECT status INTO v_w_status FROM public.warranties WHERE sale_id = v_s1_id LIMIT 1;
-  ASSERT v_w_status = 'void', format('Expected void warranty on credited invoice, got %s', v_w_status);
+  -- Serialized credit-note restock check (v_s1_id) runs in Section 8c2 AFTER PO2 changes
+  -- v_gen_id's weighted-average cost so we verify exact original COGS restock & GL 1400 parity.
 
   -- --------------------------------------------------------------------------
   -- 5. DOUBLE-ENTRY ENFORCEMENT, MANUAL JOURNAL, REVERSAL & COA PROTECTION
@@ -514,14 +544,14 @@ BEGIN
   -- --------------------------------------------------------------------------
   -- 7. WEIGHT-BASED LANDED COST, PARTIAL GRN, WEIGHTED AVG COST, FX & LC
   -- --------------------------------------------------------------------------
-  -- 10 Pumps @ $400 (100kg each = 1000kg) + 1 Gen @ $6000 (1200kg) @ 100 ETB/USD
+  -- 10 Pumps @ $400 (100kg each = 1000kg) + 1 Weight-Ref Gen @ $6000 (1200kg) @ 100 ETB/USD
   -- Merchandise: Pumps = 400,000 ETB (1000kg), Gen = 600,000 ETB (1200kg). Total Weight = 2200kg.
   -- Overhead = 220,000 ETB => 100 ETB/kg => Pumps get 100,000 ETB (10,000/unit -> 50,000 ETB/pump), Gen gets 120,000 ETB (720,000 ETB/gen)!
   v_po_fx := public.create_purchase_order_v2_server(
     v_sup_id, 'USD', 100, 'Kaliti Main Hub', 'Weight-allocated Partial PO',
     jsonb_build_array(
       jsonb_build_object('productId', v_pump_id, 'quantity', 10, 'unitForeignCost', 400),
-      jsonb_build_object('productId', v_gen_id, 'quantity', 1, 'unitForeignCost', 6000)
+      jsonb_build_object('productId', v_gen_wt_id, 'quantity', 1, 'unitForeignCost', 6000)
     ),
     jsonb_build_array(
       jsonb_build_object('costType', 'freight', 'description', 'Air/Sea Freight', 'amountEtb', 120000),
@@ -566,7 +596,7 @@ BEGIN
     v_po_fx_id,
     jsonb_build_array(
       jsonb_build_object('productId', v_pump_id, 'quantity', 6),
-      jsonb_build_object('productId', v_gen_id, 'quantity', 1, 'serialNumbers', jsonb_build_array('PH5-GEN-04'))
+      jsonb_build_object('productId', v_gen_wt_id, 'quantity', 1, 'serialNumbers', jsonb_build_array('PH5-GENWT-01'))
     ),
     CURRENT_DATE, 'Final partial receipt'
   );
@@ -638,11 +668,13 @@ BEGIN
      AND ROUND((v_po1_fx_pay ->> 'realized_fx_gain_loss_etb')::numeric, 2) = -80000.00,
     format('PO1 partial USD FX mismatch: %s', v_po1_fx_pay::text);
 
-  -- 8c. Second PO at different FX rate (130): 2 Gens @ $9,000 + 164,000 overhead = 2,504,000 (1,252,000/unit)
-  -- Prior Gen balance: 4 units @ 972,000.00 => new weighted avg = (3,888,000 + 2,504,000) / 6 = 1,065,333.33
+  -- 8c1. Unified Weighted-Average Extended Scenario:
+  --      Base example leaves 2 units of v_gen_id @ 1,056,000.00 (total 2,112,000.00).
+  --      PO2 @ FX 130 adds 2 units @ $9,000 + 164,000 overhead = 2,504,000.00 (1,252,000.00/unit).
+  --      Expected weighted average = (2,112,000 + 2,504,000) / 4 = 1,154,000.00 ETB.
   SELECT purchase_cost_etb INTO v_gen_weighted FROM public.products WHERE id = v_gen_id;
-  ASSERT v_gen_weighted = 972000.00,
-    format('Expected pre-PO2 Gen weighted cost 972,000.00, got %s', v_gen_weighted);
+  ASSERT v_gen_weighted = 1056000.00,
+    format('Expected pre-PO2 Gen weighted cost 1,056,000.00, got %s', v_gen_weighted);
 
   v_po2 := public.create_purchase_order_v2_server(
     v_sup_id, 'USD', 130, 'Kaliti Main Hub', '2nd PO Weighted Avg & FX Test',
@@ -669,8 +701,30 @@ BEGIN
     format('PO2 GRN split mismatch: %s', v_po2_grn::text);
 
   SELECT purchase_cost_etb INTO v_gen_weighted FROM public.products WHERE id = v_gen_id;
-  ASSERT v_gen_weighted = 1065333.33,
-    format('Expected Gen weighted avg cost 1,065,333.33, got %s', v_gen_weighted);
+  ASSERT v_gen_weighted = 1154000.00,
+    format('Expected unified Gen weighted avg cost 1,154,000.00, got %s', v_gen_weighted);
+
+  -- 8c2. Credit-Note Restock AFTER Average Cost Changed (1,056,000 -> 1,154,000):
+  --      Restock on v_s1_id (PH5-GEN-01) MUST post original sale-line cost (1,056,000.00)
+  --      to DR 1400 / CR 5000, recompute product weighted avg to (4*1,154,000 + 1,056,000)/5 = 1,134,400.00,
+  --      mark serial 'returned', void warranty, and keep Inventory Valuation Report === GL 1400.
+  v_cn_s1 := public.issue_credit_note(v_s1_id, 'Serial return after weighted-avg change', 'Bank', true);
+  ASSERT ROUND((v_cn_s1 ->> 'restocked_cogs_etb')::numeric, 2) = 1056000.00,
+    format('Expected credit note restock to use original sale cost 1,056,000.00, got %s', v_cn_s1 ->> 'restocked_cogs_etb');
+
+  SELECT status INTO v_sn_status FROM public.serial_numbers WHERE serial_no = 'PH5-GEN-01';
+  ASSERT v_sn_status = 'returned', format('Expected PH5-GEN-01 status returned, got %s', v_sn_status);
+  SELECT status INTO v_w_status FROM public.warranties WHERE sale_id = v_s1_id LIMIT 1;
+  ASSERT v_w_status = 'void', format('Expected void warranty on credited invoice, got %s', v_w_status);
+
+  SELECT purchase_cost_etb INTO v_gen_weighted FROM public.products WHERE id = v_gen_id;
+  ASSERT v_gen_weighted = 1134400.00,
+    format('Expected post-restock Gen weighted avg cost 1,134,400.00, got %s', v_gen_weighted);
+
+  v_inv_val := public.get_inventory_valuation_report_server(CURRENT_DATE);
+  ASSERT (v_inv_val ->> 'has_variance')::boolean = false
+     AND ABS((v_inv_val ->> 'variance_etb')::numeric) = 0.00,
+    format('Inventory valuation report disagreed with GL 1400 after credit-note restock: %s', v_inv_val::text);
 
   -- 8d. Unrealized FX at period end (spot USD = 132) strictly on foreign supplier FOB open portion
   v_unrealized := public.get_unrealized_fx_report_server(jsonb_build_object('USD', 132));
@@ -832,80 +886,313 @@ BEGIN
   ASSERT (v_recon ->> 'is_reconciled')::boolean = true,
     format('Expected clean reconciliation after reversing discrepancy JE: %s', v_recon::text);
 
+  -- 8j. Landed-Cost Remainder Rounding (Non-divisible by Value & Weight + Partial GRNs)
+  v_rnd_p1_id := public.register_product_and_opening_stock(
+    'Generator', 'Remainder Test Serialized Unit', 'BEU', 'RND-S1-' || substr(v_admin_uid::text, 1, 6),
+    'Industrial Generators', 'Remainder test A', 50, 'Diesel', 'BEU',
+    0, 5000, 1, true, 'Kaliti Main Hub', '', 0,
+    ARRAY[]::text[], 12, 6, 250
+  );
+  PERFORM public.update_product_weight_server(v_rnd_p1_id, 7);
+
+  v_rnd_p2_id := public.register_product_and_opening_stock(
+    'Water Pump', 'Remainder Test Pump B', 'BEU', 'RND-P2-' || substr(v_admin_uid::text, 1, 6),
+    'Water Pumps', 'Remainder test B', 0, 'Diesel', 'BEU',
+    0, 5000, 1, false, 'Kaliti Main Hub', '', 0,
+    ARRAY[]::text[], 12, 6, 100
+  );
+  PERFORM public.update_product_weight_server(v_rnd_p2_id, 11);
+
+  v_rnd_p3_id := public.register_product_and_opening_stock(
+    'Water Pump', 'Remainder Test Pump C', 'BEU', 'RND-P3-' || substr(v_admin_uid::text, 1, 6),
+    'Water Pumps', 'Remainder test C', 0, 'Diesel', 'BEU',
+    0, 5000, 1, false, 'Kaliti Main Hub', '', 0,
+    ARRAY[]::text[], 12, 6, 100
+  );
+  PERFORM public.update_product_weight_server(v_rnd_p3_id, 13);
+
+  -- 8j-1: Value allocation with non-divisible overhead (100.00 across 3 equal 1,000.00 FOB lines => 33.33 + 33.33 + 33.34 = 100.00)
+  v_po_rnd_val := public.create_purchase_order_v2_server(
+    v_sup_id, 'USD', 100, 'Kaliti Main Hub', 'Ugly Value Remainder PO',
+    jsonb_build_array(
+      jsonb_build_object('productId', v_rnd_p1_id, 'quantity', 3, 'unitForeignCost', 3.3333),
+      jsonb_build_object('productId', v_rnd_p2_id, 'quantity', 2, 'unitForeignCost', 5),
+      jsonb_build_object('productId', v_rnd_p3_id, 'quantity', 2, 'unitForeignCost', 5)
+    ),
+    jsonb_build_array(
+      jsonb_build_object('costType', 'freight', 'description', 'Non-divisible Value Overhead', 'amountEtb', 100.00)
+    ),
+    'value'
+  );
+  v_po_rnd_val_id := (v_po_rnd_val ->> 'id')::uuid;
+
+  SELECT COALESCE(SUM(allocated_overhead_etb), 0), COALESCE(SUM(line_landed_total_etb), 0)
+  INTO v_sum_alloc, v_sum_landed
+  FROM public.purchase_order_lines
+  WHERE purchase_order_id = v_po_rnd_val_id;
+
+  ASSERT v_sum_alloc = 100.00
+     AND v_sum_landed = ROUND((v_po_rnd_val ->> 'total_landed_cost_etb')::numeric, 2),
+    format('Value remainder rule failed: allocated=%s, lines=%s, total=%s', v_sum_alloc, v_sum_landed, v_po_rnd_val ->> 'total_landed_cost_etb');
+
+  -- Receive in 2 partial GRNs and assert receipt totals + serial unit costs equal exact PO landed cost
+  PERFORM public.receive_purchase_order_partial_server(
+    v_po_rnd_val_id,
+    jsonb_build_array(
+      jsonb_build_object('productId', v_rnd_p1_id, 'quantity', 1, 'serialNumbers', jsonb_build_array('RND-VAL-S1')),
+      jsonb_build_object('productId', v_rnd_p2_id, 'quantity', 1)
+    ),
+    CURRENT_DATE, 'Ugly Value Partial GRN 1'
+  );
+  PERFORM public.receive_purchase_order_partial_server(
+    v_po_rnd_val_id,
+    jsonb_build_array(
+      jsonb_build_object('productId', v_rnd_p1_id, 'quantity', 2, 'serialNumbers', jsonb_build_array('RND-VAL-S2', 'RND-VAL-S3')),
+      jsonb_build_object('productId', v_rnd_p2_id, 'quantity', 1),
+      jsonb_build_object('productId', v_rnd_p3_id, 'quantity', 2)
+    ),
+    CURRENT_DATE, 'Ugly Value Partial GRN 2'
+  );
+
+  SELECT COALESCE(SUM(subtotal_landed_etb), 0), COALESCE(SUM(merchandise_etb), 0), COALESCE(SUM(overhead_etb), 0)
+  INTO v_sum_rec_landed, v_sum_rec_merch, v_sum_rec_over
+  FROM public.purchase_order_receipts
+  WHERE purchase_order_id = v_po_rnd_val_id;
+
+  ASSERT v_sum_rec_landed = ROUND((v_po_rnd_val ->> 'total_landed_cost_etb')::numeric, 2)
+     AND v_sum_rec_merch = ROUND((v_po_rnd_val ->> 'subtotal_etb')::numeric, 2)
+     AND v_sum_rec_over = 100.00,
+    format('Value partial GRNs failed exact total match: landed=%s, merch=%s, overhead=%s, po=%s',
+      v_sum_rec_landed, v_sum_rec_merch, v_sum_rec_over, v_po_rnd_val::text);
+
+  SELECT COALESCE(SUM(purchase_cost_etb), 0) INTO v_sum_serial_cost
+  FROM public.serial_numbers
+  WHERE supplier_po_id = v_po_rnd_val_id;
+  SELECT line_landed_total_etb INTO v_sum_landed
+  FROM public.purchase_order_lines
+  WHERE purchase_order_id = v_po_rnd_val_id AND product_id = v_rnd_p1_id;
+  ASSERT v_sum_serial_cost = v_sum_landed,
+    format('Serialized unit remainder mismatch: serial sum=%s vs line landed=%s', v_sum_serial_cost, v_sum_landed);
+
+  -- 8j-2: Weight allocation with prime weights (21kg + 22kg + 26kg = 69kg), 1,000.00 overhead & 2 partial GRNs
+  v_po_rnd_wt := public.create_purchase_order_v2_server(
+    v_sup_id, 'USD', 100, 'Kaliti Main Hub', 'Ugly Weight Remainder PO',
+    jsonb_build_array(
+      jsonb_build_object('productId', v_rnd_p1_id, 'quantity', 3, 'unitForeignCost', 10),
+      jsonb_build_object('productId', v_rnd_p2_id, 'quantity', 2, 'unitForeignCost', 15),
+      jsonb_build_object('productId', v_rnd_p3_id, 'quantity', 2, 'unitForeignCost', 20)
+    ),
+    jsonb_build_array(
+      jsonb_build_object('costType', 'clearing', 'description', 'Non-divisible Weight Overhead', 'amountEtb', 1000.00)
+    ),
+    'weight'
+  );
+  v_po_rnd_wt_id := (v_po_rnd_wt ->> 'id')::uuid;
+
+  SELECT COALESCE(SUM(allocated_overhead_etb), 0), COALESCE(SUM(line_landed_total_etb), 0)
+  INTO v_sum_alloc, v_sum_landed
+  FROM public.purchase_order_lines
+  WHERE purchase_order_id = v_po_rnd_wt_id;
+
+  ASSERT v_sum_alloc = 1000.00 AND v_sum_landed = 11000.00,
+    format('Weight remainder rule failed: allocated=%s, lines=%s', v_sum_alloc, v_sum_landed);
+
+  PERFORM public.receive_purchase_order_partial_server(
+    v_po_rnd_wt_id,
+    jsonb_build_array(
+      jsonb_build_object('productId', v_rnd_p1_id, 'quantity', 1, 'serialNumbers', jsonb_build_array('RND-WT-S1')),
+      jsonb_build_object('productId', v_rnd_p2_id, 'quantity', 1),
+      jsonb_build_object('productId', v_rnd_p3_id, 'quantity', 1)
+    ),
+    CURRENT_DATE, 'Ugly Weight Partial GRN 1'
+  );
+  PERFORM public.receive_purchase_order_partial_server(
+    v_po_rnd_wt_id,
+    jsonb_build_array(
+      jsonb_build_object('productId', v_rnd_p1_id, 'quantity', 2, 'serialNumbers', jsonb_build_array('RND-WT-S2', 'RND-WT-S3')),
+      jsonb_build_object('productId', v_rnd_p2_id, 'quantity', 1),
+      jsonb_build_object('productId', v_rnd_p3_id, 'quantity', 1)
+    ),
+    CURRENT_DATE, 'Ugly Weight Partial GRN 2'
+  );
+
+  SELECT COALESCE(SUM(subtotal_landed_etb), 0), COALESCE(SUM(merchandise_etb), 0), COALESCE(SUM(overhead_etb), 0)
+  INTO v_sum_rec_landed, v_sum_rec_merch, v_sum_rec_over
+  FROM public.purchase_order_receipts
+  WHERE purchase_order_id = v_po_rnd_wt_id;
+
+  ASSERT v_sum_rec_landed = 11000.00 AND v_sum_rec_merch = 10000.00 AND v_sum_rec_over = 1000.00,
+    format('Weight partial GRNs failed exact total match: landed=%s, merch=%s, overhead=%s', v_sum_rec_landed, v_sum_rec_merch, v_sum_rec_over);
+
+  v_recon := public.get_accounting_reconciliation_server();
+  ASSERT (v_recon ->> 'is_reconciled')::boolean = true,
+    format('Reconciliation failed after ugly remainder partial GRNs: %s', v_recon::text);
+  v_inv_val := public.get_inventory_valuation_report_server(CURRENT_DATE);
+  ASSERT (v_inv_val ->> 'has_variance')::boolean = false,
+    format('Inventory valuation variance detected after ugly remainder partial GRNs: %s', v_inv_val::text);
+
   -- --------------------------------------------------------------------------
-  -- 9. STRICT ROLE ISOLATION (SALESPERSON & WAREHOUSE_EMPLOYEE DENIED ALL FINANCE)
+  -- 9. STRICT COST, MARGIN & VALUATION ISOLATION ACROSS ALL 4 NON-FINANCE ROLES
+  --    (salesperson, sales_manager, warehouse_manager, warehouse_employee)
   -- --------------------------------------------------------------------------
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_salesperson_uid::text, 'email', 'ph5sales@beu.et', 'aal', 'aal1')::text, true);
+  FOR v_role_rec IN
+    SELECT * FROM (VALUES
+      (v_salesperson_uid, 'ph5sales@beu.et', 'salesperson'),
+      (v_sales_mgr_uid, 'ph5sm@beu.et', 'sales_manager'),
+      (v_wh_mgr_uid, 'ph5wm@beu.et', 'warehouse_manager'),
+      (v_wh_emp_uid, 'ph5wh@beu.et', 'warehouse_employee')
+    ) AS r(uid, email, role_name)
+  LOOP
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_role_rec.uid::text, 'email', v_role_rec.email, 'aal', 'aal1')::text, true);
 
-  SELECT count(*) INTO v_cnt FROM public.chart_of_accounts;
-  ASSERT v_cnt = 0, 'Salesperson must see 0 rows in chart_of_accounts';
-  SELECT count(*) INTO v_cnt FROM public.accounting_periods;
-  ASSERT v_cnt = 0, 'Salesperson must see 0 rows in accounting_periods';
-  SELECT count(*) INTO v_cnt FROM public.letters_of_credit;
-  ASSERT v_cnt = 0, 'Salesperson must see 0 rows in letters_of_credit';
+    SELECT count(*) INTO v_cnt FROM public.products_privileged;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in products_privileged', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.products_catalog_privileged;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in products_catalog_privileged', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.serial_numbers_privileged;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in serial_numbers_privileged', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.suppliers_privileged;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in suppliers_privileged', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.purchase_orders_privileged;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in purchase_orders_privileged', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.sale_lines_privileged;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in sale_lines_privileged', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.expenses_privileged;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in expenses_privileged', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.chart_of_accounts;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in chart_of_accounts', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.accounting_periods;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in accounting_periods', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.letters_of_credit;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in letters_of_credit', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.purchase_orders;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in purchase_orders', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.purchase_order_lines;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in purchase_order_lines', v_role_rec.role_name);
+    SELECT count(*) INTO v_cnt FROM public.purchase_order_cost_lines;
+    ASSERT v_cnt = 0, format('%s must see 0 rows in purchase_order_cost_lines', v_role_rec.role_name);
 
+    -- Direct SELECT on purchase_cost_etb column in public.products must fail with 42501
+    BEGIN
+      EXECUTE 'SELECT purchase_cost_etb FROM public.products LIMIT 1';
+      RAISE EXCEPTION '% must be denied purchase_cost_etb column grant', v_role_rec.role_name;
+    EXCEPTION WHEN insufficient_privilege THEN
+      NULL;
+    END;
+
+    -- QR/serial lookup must scrub purchase_cost_etb, claim_cost_etb, parts_cost_etb, labor_cost_etb
+    v_lookup := public.lookup_serial_by_code_server('PH5-GEN-02');
+    ASSERT (v_lookup -> 'serial' ->> 'purchase_cost_etb') IS NULL,
+      format('%s saw purchase_cost_etb in lookup_serial_by_code_server', v_role_rec.role_name);
+
+    BEGIN
+      PERFORM public.list_journal_entries_server(NULL, NULL, NULL, NULL, 10);
+      RAISE EXCEPTION '% must be denied list_journal_entries_server', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+
+    BEGIN
+      PERFORM public.get_profit_and_loss_report_server(NULL, CURRENT_DATE);
+      RAISE EXCEPTION '% must be denied P&L report', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+
+    BEGIN
+      PERFORM public.get_trial_balance_report_server(CURRENT_DATE, NULL);
+      RAISE EXCEPTION '% must be denied trial balance', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+
+    BEGIN
+      PERFORM public.get_accounting_reconciliation_server();
+      RAISE EXCEPTION '% must be denied accounting reconciliation', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+
+    BEGIN
+      PERFORM public.get_inventory_valuation_report_server(CURRENT_DATE);
+      RAISE EXCEPTION '% must be denied inventory valuation report', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+
+    BEGIN
+      PERFORM public.list_letters_of_credit_server();
+      RAISE EXCEPTION '% must be denied LCs', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+
+    BEGIN
+      PERFORM public.get_supplier_statement_server(v_sup_id, NULL, CURRENT_DATE);
+      RAISE EXCEPTION '% must be denied supplier statement', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+
+    BEGIN
+      PERFORM public.get_po_landed_cost_report_server(v_po1_id);
+      RAISE EXCEPTION '% must be denied PO landed cost report', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+
+    BEGIN
+      PERFORM public.record_import_cost_payment_server(v_po2_freight_id, 1000, 0, 'Bank', 'Bank Transfer', 'ROLE-TEST', CURRENT_DATE);
+      RAISE EXCEPTION '% must be denied import cost payment', v_role_rec.role_name;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+    END;
+  END LOOP;
+
+  -- Verify sales_manager cannot see supplier PO payments and salesperson/sales_manager see 0 rows in operational PO public views
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_sales_mgr_uid::text, 'email', 'ph5sm@beu.et', 'aal', 'aal1')::text, true);
+  SELECT count(*) INTO v_cnt FROM public.payments WHERE purchase_order_id IS NOT NULL;
+  ASSERT v_cnt = 0, 'sales_manager must see 0 supplier PO payments';
+  SELECT count(*) INTO v_cnt FROM public.purchase_orders_public;
+  ASSERT v_cnt = 0, 'sales_manager must see 0 rows in purchase_orders_public';
+
+  -- Verify warehouse_manager sees zero-cost operational purchase_orders_public for receiving
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_wh_mgr_uid::text, 'email', 'ph5wm@beu.et', 'aal', 'aal1')::text, true);
+  SELECT count(*) INTO v_cnt FROM public.purchase_orders_public;
+  ASSERT v_cnt >= 1, 'warehouse_manager must see operational rows in purchase_orders_public';
+
+  -- --------------------------------------------------------------------------
+  -- 9b. DISABLE LEGACY OFFLINE / FIRESTORE MODES POLICY
+  -- --------------------------------------------------------------------------
+  v_boot := public.get_workspace_boot_status();
+  ASSERT (v_boot ->> 'disable_legacy_offline_modes')::boolean = false,
+    format('Expected default disable_legacy_offline_modes = false, got %s', v_boot::text);
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_acc_uid::text, 'email', 'ph5acc@beu.et', 'aal', 'aal2')::text, true);
   BEGIN
-    PERFORM public.list_journal_entries_server(NULL, NULL, NULL, NULL, 10);
-    RAISE EXCEPTION 'Salesperson must be denied list_journal_entries_server';
+    PERFORM public.update_financial_settings_server(NULL, NULL, false, NULL, NULL, true);
+    RAISE EXCEPTION 'Accountant must be denied locking legacy offline modes';
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
     ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
   END;
 
-  BEGIN
-    PERFORM public.get_profit_and_loss_report_server(NULL, CURRENT_DATE);
-    RAISE EXCEPTION 'Salesperson must be denied P&L report';
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
-    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
-  END;
-
-  BEGIN
-    PERFORM public.get_accounting_reconciliation_server();
-    RAISE EXCEPTION 'Salesperson must be denied accounting reconciliation';
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
-    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
-  END;
-
-  BEGIN
-    PERFORM public.get_supplier_statement_server(v_sup_id, NULL, CURRENT_DATE);
-    RAISE EXCEPTION 'Salesperson must be denied supplier statement';
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
-    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
-  END;
-  BEGIN
-    PERFORM public.record_import_cost_payment_server(v_po2_freight_id, 1000, 0, 'Bank', 'Bank Transfer', 'ROLE-TEST', CURRENT_DATE);
-    RAISE EXCEPTION 'Salesperson must be denied import cost payment';
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
-    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
-  END;
-
-  -- Warehouse employee check
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_wh_emp_uid::text, 'email', 'ph5wh@beu.et', 'aal', 'aal1')::text, true);
-  BEGIN
-    PERFORM public.get_trial_balance_report_server(CURRENT_DATE, NULL);
-    RAISE EXCEPTION 'Warehouse employee must be denied trial balance';
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
-    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
-  END;
-  BEGIN
-    PERFORM public.list_letters_of_credit_server();
-    RAISE EXCEPTION 'Warehouse employee must be denied LCs';
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
-    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
-  END;
-  BEGIN
-    PERFORM public.get_inventory_valuation_report_server(CURRENT_DATE);
-    RAISE EXCEPTION 'Warehouse employee must be denied inventory valuation report';
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
-    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
-  END;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal2')::text, true);
+  PERFORM public.update_financial_settings_server(NULL, NULL, false, NULL, NULL, true);
+  v_boot := public.get_workspace_boot_status();
+  ASSERT (v_boot ->> 'disable_legacy_offline_modes')::boolean = true,
+    format('Expected disable_legacy_offline_modes = true after super_admin update, got %s', v_boot::text);
+  SELECT count(*) INTO v_cnt FROM public.audit_log WHERE action = 'LEGACY_MODES_LOCK_UPDATED';
+  ASSERT v_cnt >= 1, 'Expected LEGACY_MODES_LOCK_UPDATED audit log entry';
 
   -- --------------------------------------------------------------------------
   -- 10. BACKUP EXPORT, DRY-RUN RESTORE, SAFE CLEANUP PROTECTION & AUDIT CHAIN

@@ -84,6 +84,7 @@ export interface SafeCleanupPreview {
   testDrafts: number;
   oldLoginAttempts: number;
   tempStorageFiles: number;
+  expiredRejectedAccessRequests: number;
   protectedTables: string[];
 }
 
@@ -91,6 +92,7 @@ export interface SafeCleanupResult {
   deletedDraftsOrCancelled: number;
   deletedLoginAttempts: number;
   deletedTempFiles: number;
+  deletedRejectedAccessRequests: number;
 }
 
 export interface LegacyMigrationSourceData {
@@ -138,10 +140,11 @@ function normalizeIssueList(raw: unknown): CsvValidationIssue[] {
   });
 }
 
-export async function fetchSupabaseSuppliers(): Promise<Supplier[]> {
+export async function fetchSupabaseSuppliers(canViewCosts = false): Promise<Supplier[]> {
   const supabase = getSupabaseClient();
+  const viewName = canViewCosts ? 'suppliers_privileged' : 'suppliers_public';
   const { data, error } = await supabase
-    .from('suppliers_privileged')
+    .from(viewName)
     .select('*')
     .order('name');
   if (error || !data) return [];
@@ -155,21 +158,26 @@ export async function fetchSupabaseSuppliers(): Promise<Supplier[]> {
     email: String(row.email ?? ''),
     currency: (row.currency as ImportCurrency) ?? 'USD',
     paymentTerms: String(row.payment_terms ?? ''),
-    totalPayableEtb: Number(row.total_payable_etb ?? 0),
+    totalPayableEtb: canViewCosts ? Number(row.total_payable_etb ?? 0) : 0,
     createdByUid: String(row.created_by_uid ?? ''),
     createdAt: String(row.created_at ?? new Date().toISOString()),
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
   }));
 }
 
-export async function fetchSupabaseImportOrders(products: Product[]): Promise<ImportOrder[]> {
+export async function fetchSupabaseImportOrders(
+  products: Product[],
+  canViewCosts = false,
+): Promise<ImportOrder[]> {
   const supabase = getSupabaseClient();
+  const poView = canViewCosts ? 'purchase_orders_privileged' : 'purchase_orders_public';
+  const linesView = canViewCosts ? 'purchase_order_lines' : 'purchase_order_lines_public';
   const [{ data: poRows, error: poErr }, { data: lineRows }] = await Promise.all([
     supabase
-      .from('purchase_orders_privileged')
+      .from(poView)
       .select('*')
       .order('created_at', { ascending: false }),
-    supabase.from('purchase_order_lines').select('*'),
+    supabase.from(linesView).select('*'),
   ]);
   if (poErr || !poRows) return [];
 
@@ -188,8 +196,10 @@ export async function fetchSupabaseImportOrders(products: Product[]): Promise<Im
       isSerialized: prod ? prod.isSerialized : true,
       quantity: Number(l.quantity ?? 0),
       receivedQuantity: Number(l.received_quantity ?? 0),
-      unitForeignCost: Number(l.unit_foreign_cost ?? 0),
-      unitLandedCostEtb: Number(l.unit_landed_cost_etb ?? 0),
+      unitForeignCost: canViewCosts ? Number(l.unit_foreign_cost ?? 0) : 0,
+      unitLandedCostEtb: canViewCosts ? Number(l.unit_landed_cost_etb ?? 0) : 0,
+      allocatedOverheadEtb: canViewCosts && l.allocated_overhead_etb != null ? Number(l.allocated_overhead_etb) : undefined,
+      lineLandedTotalEtb: canViewCosts && l.line_landed_total_etb != null ? Number(l.line_landed_total_etb) : undefined,
       receivedSerials: Array.isArray(l.received_serials)
         ? l.received_serials.map(String)
         : undefined,
@@ -204,20 +214,20 @@ export async function fetchSupabaseImportOrders(products: Product[]): Promise<Im
     supplierName: String(row.supplier_name ?? ''),
     status: (row.status as ImportOrderStatus) ?? 'Ordered',
     currency: (row.currency as ImportCurrency) ?? 'USD',
-    exchangeRateToEtb: Number(row.exchange_rate_to_etb ?? 1),
-    foreignTotal: row.foreign_total != null ? Number(row.foreign_total) : undefined,
-    paidForeign: row.paid_foreign != null ? Number(row.paid_foreign) : undefined,
-    freightCostEtb: Number(row.freight_cost_etb ?? 0),
-    customsDutyEtb: Number(row.customs_duty_etb ?? 0),
-    clearingCostEtb: row.clearing_cost_etb != null ? Number(row.clearing_cost_etb) : 0,
-    portChargesEtb: row.port_charges_etb != null ? Number(row.port_charges_etb) : 0,
-    otherCostsEtb: Number(row.other_costs_etb ?? 0),
+    exchangeRateToEtb: canViewCosts ? Number(row.exchange_rate_to_etb ?? 1) : 1,
+    foreignTotal: canViewCosts && row.foreign_total != null ? Number(row.foreign_total) : undefined,
+    paidForeign: canViewCosts && row.paid_foreign != null ? Number(row.paid_foreign) : undefined,
+    freightCostEtb: canViewCosts ? Number(row.freight_cost_etb ?? 0) : 0,
+    customsDutyEtb: canViewCosts ? Number(row.customs_duty_etb ?? 0) : 0,
+    clearingCostEtb: canViewCosts && row.clearing_cost_etb != null ? Number(row.clearing_cost_etb) : 0,
+    portChargesEtb: canViewCosts && row.port_charges_etb != null ? Number(row.port_charges_etb) : 0,
+    otherCostsEtb: canViewCosts ? Number(row.other_costs_etb ?? 0) : 0,
     allocationMethod: row.allocation_method === 'weight' ? 'weight' : 'value',
     items: linesByPo.get(String(row.id)) ?? [],
     warehouseLocation: String(row.warehouse_location ?? 'Kaliti Main Hub'),
-    subtotalEtb: Number(row.subtotal_etb ?? 0),
-    totalLandedCostEtb: Number(row.total_landed_cost_etb ?? 0),
-    paidAmountEtb: Number(row.paid_amount_etb ?? 0),
+    subtotalEtb: canViewCosts ? Number(row.subtotal_etb ?? 0) : 0,
+    totalLandedCostEtb: canViewCosts ? Number(row.total_landed_cost_etb ?? 0) : 0,
+    paidAmountEtb: canViewCosts ? Number(row.paid_amount_etb ?? 0) : 0,
     notes: String(row.notes ?? ''),
     createdByUid: String(row.created_by_uid ?? ''),
     createdByName: String(row.created_by_name ?? ''),
@@ -409,6 +419,7 @@ export async function updateFinancialSettingsSupabase(params: {
   clearPeriodLock?: boolean;
   backupPublicKeyPem?: string | null;
   vatInputEnabled?: boolean;
+  disableLegacyOfflineModes?: boolean;
 }): Promise<FinancialSettings> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
@@ -419,6 +430,10 @@ export async function updateFinancialSettingsSupabase(params: {
     p_backup_public_key_pem: params.backupPublicKeyPem ?? null,
     p_vat_input_enabled:
       typeof params.vatInputEnabled === 'boolean' ? params.vatInputEnabled : null,
+    p_disable_legacy_offline_modes:
+      typeof params.disableLegacyOfflineModes === 'boolean'
+        ? params.disableLegacyOfflineModes
+        : null,
   });
   if (error) throw new Error(error.message);
   const row = (data ?? {}) as Record<string, unknown>;
@@ -435,6 +450,7 @@ export async function updateFinancialSettingsSupabase(params: {
     warrantyStartMode: row.warranty_start_mode === 'delivery' ? 'delivery' : 'sale',
     warrantyReplacementMode: row.warranty_replacement_mode === 'restart' ? 'restart' : 'carry_over',
     landedCostAllocationMethod: row.landed_cost_allocation_method === 'weight' ? 'weight' : 'value',
+    disableLegacyOfflineModes: Boolean(row.disable_legacy_offline_modes),
     updatedByUid: row.updated_by_uid ? String(row.updated_by_uid) : undefined,
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
   };
@@ -564,6 +580,7 @@ export async function previewSafeCleanupSupabase(): Promise<SafeCleanupPreview> 
     testDrafts: Number(res.test_drafts ?? 0),
     oldLoginAttempts: Number(res.old_login_attempts ?? 0),
     tempStorageFiles: Number(res.temp_storage_files ?? 0),
+    expiredRejectedAccessRequests: Number(res.expired_rejected_access_requests ?? 0),
     protectedTables: Array.isArray(res.protected_tables)
       ? res.protected_tables.map(String)
       : [],
@@ -582,6 +599,7 @@ export async function executeSafeCleanupSupabase(): Promise<SafeCleanupResult> {
     deletedDraftsOrCancelled: Number(res.deleted_drafts_or_cancelled ?? 0),
     deletedLoginAttempts: Number(res.deleted_login_attempts ?? 0),
     deletedTempFiles: Number(res.deleted_temp_files ?? 0),
+    deletedRejectedAccessRequests: Number(res.deleted_rejected_access_requests ?? 0),
   };
 }
 

@@ -1,16 +1,29 @@
+@import "@fontsource/plus-jakarta-sans/latin-400.css";
+@import "@fontsource/plus-jakarta-sans/latin-500.css";
+@import "@fontsource/plus-jakarta-sans/latin-600.css";
+@import "@fontsource/plus-jakarta-sans/latin-700.css";
+@import "@fontsource/plus-jakarta-sans/latin-800.css";
+@import "@fontsource/noto-sans-ethiopic/ethiopic-400.css";
+@import "@fontsource/noto-sans-ethiopic/ethiopic-600.css";
+@import "@fontsource/noto-sans-ethiopic/ethiopic-700.css";
 @import "tailwindcss";
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', 'Noto Sans Ethiopic', system-ui, sans-serif;
-    --font-sans: 'DM Sans', 'Noto Sans Ethiopic', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --font-display: 'Plus Jakarta Sans', 'Noto Sans Ethiopic', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans Ethiopic', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  html {
+    overflow-x: clip;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #F6F7F9;
-    color: #0B0C0E;
+    background-color: #FFFFFF;
+    color: #0A0A0A;
+    overflow-x: clip;
   }
 
   h1, h2, h3, h4, .font-display {

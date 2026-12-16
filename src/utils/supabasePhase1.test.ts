@@ -55,9 +55,11 @@ test('maps all 7 roles cleanly and enforces MFA and cost visibility policies', (
 
   assert.equal(roleCanViewCosts(UserRole.SALESPERSON), false);
   assert.equal(roleCanViewCosts(UserRole.WAREHOUSE_EMPLOYEE), false);
-  assert.equal(roleCanViewCosts(UserRole.SALES_MANAGER), true);
-  assert.equal(roleCanViewCosts(UserRole.WAREHOUSE_MANAGER), true);
+  assert.equal(roleCanViewCosts(UserRole.SALES_MANAGER), false);
+  assert.equal(roleCanViewCosts(UserRole.WAREHOUSE_MANAGER), false);
   assert.equal(roleCanViewCosts(UserRole.ACCOUNTANT), true);
+  assert.equal(roleCanViewCosts(UserRole.GENERAL_MANAGER), true);
+  assert.equal(roleCanViewCosts(UserRole.SUPER_ADMIN), true);
 });
 
 test('normalizes email and Ethiopian/E.164 phone identifiers for sign-in', () => {
@@ -208,6 +210,16 @@ test('scrubs purchase costs, suppliers, and finance ledgers from cache for restr
   assert.equal(whScrubbed.products[0].purchaseCostEtb, 0);
   assert.equal(whScrubbed.suppliers.length, 0);
   assert.equal(whScrubbed.expenses.length, 0);
+
+  const smScrubbed = sanitizeCachedWorkspaceForRole(sampleSnapshot, UserRole.SALES_MANAGER);
+  assert.equal(smScrubbed.products[0].purchaseCostEtb, 0);
+  assert.equal(smScrubbed.suppliers.length, 0);
+  assert.equal(smScrubbed.expenses.length, 0);
+
+  const wmScrubbed = sanitizeCachedWorkspaceForRole(sampleSnapshot, UserRole.WAREHOUSE_MANAGER);
+  assert.equal(wmScrubbed.products[0].purchaseCostEtb, 0);
+  assert.equal(wmScrubbed.suppliers.length, 0);
+  assert.equal(wmScrubbed.expenses.length, 0);
 
   const accUntouched = sanitizeCachedWorkspaceForRole(sampleSnapshot, UserRole.ACCOUNTANT);
   assert.equal(accUntouched.products[0].purchaseCostEtb, 4_500_000);

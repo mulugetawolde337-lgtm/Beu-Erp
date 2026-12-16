@@ -57,7 +57,7 @@ export function ReportsView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (!supabaseMode || !permissions.canViewFinance) {
+    if (!supabaseMode || !permissions.canViewFinance || !permissions.canViewPurchaseCosts) {
       setValuationReport(null);
       return;
     }
@@ -72,7 +72,7 @@ export function ReportsView({
     return () => {
       active = false;
     };
-  }, [supabaseMode, permissions.canViewFinance, products]);
+  }, [supabaseMode, permissions.canViewFinance, permissions.canViewPurchaseCosts, products]);
   const companySlug = (company.companyName || 'beu-erp')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -108,11 +108,13 @@ export function ReportsView({
   }, [products, warehouseFilter]);
 
   const summary = useMemo(
-    () => computeDashboardMetrics(filteredProducts, []),
-    [filteredProducts],
+    () => computeDashboardMetrics(filteredProducts, [], permissions.canViewPurchaseCosts),
+    [filteredProducts, permissions.canViewPurchaseCosts],
   );
 
-  const estimatedMargin = summary.totalRetailValueEtb - summary.totalInventoryValueEtb;
+  const estimatedMargin = permissions.canViewPurchaseCosts
+    ? summary.totalRetailValueEtb - summary.totalInventoryValueEtb
+    : 0;
 
   return (
     <div className="space-y-6">
@@ -291,7 +293,7 @@ export function ReportsView({
       </div>
 
       {/* Server Inventory Valuation GL 1400 Verification (Finance Roles in Cloud Mode) */}
-      {supabaseMode && permissions.canViewFinance && valuationReport && (
+      {supabaseMode && permissions.canViewFinance && permissions.canViewPurchaseCosts && valuationReport && (
         <div
           className={`rounded-xl border p-4 space-y-3 ${
             valuationReport.hasVariance

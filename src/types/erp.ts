@@ -215,6 +215,8 @@ export interface ImportOrderItem {
   receivedQuantity?: number;
   unitForeignCost: number;
   unitLandedCostEtb: number;
+  allocatedOverheadEtb?: number;
+  lineLandedTotalEtb?: number;
   receivedSerials?: string[];
 }
 
@@ -373,6 +375,7 @@ export interface FinancialSettings {
   warrantyStartMode?: 'sale' | 'delivery';
   warrantyReplacementMode?: 'carry_over' | 'restart';
   landedCostAllocationMethod?: 'value' | 'weight';
+  disableLegacyOfflineModes?: boolean;
   updatedByUid?: string;
   updatedAt: string;
 }
@@ -1061,3 +1064,23 @@ export interface LcExpiryAlertRecord {
   expiryDate: string;
   daysUntilExpiry: number;
 }
+
+export type AccessRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AccessRequestRecord {
+  id: string;
+  fullName: string;
+  phone: string;
+  phoneLast4: string;
+  email: string;
+  requestedDepartment: string;
+  message: string;
+  status: AccessRequestStatus;
+  createdAt: string;
+  decidedBy?: string;
+  decidedByName?: string;
+  decidedAt?: string;
+  decisionNote: string;
+  provisionedUserId?: string;
+}
+

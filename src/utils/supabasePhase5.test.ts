@@ -8,7 +8,9 @@ import {
   computeReconciliationVariance,
 } from './phase234Logic';
 import { TRANSLATIONS } from '../i18n/translations';
-import { getPermissionsForRole } from './rbac';
+import { getPermissionsForRole as getClientPermissionsForRole } from './rbac';
+import { getPermissionsForRole as getServerPolicyPermissionsForRole } from './serverPolicy';
+import { roleCanViewCosts } from './roleMapping';
 import { UserRole } from '../types/erp';
 
 test('allocateImportLandedCostsV2 allocates accurately by value and by weight with zero-weight fallback', () => {
@@ -176,7 +178,7 @@ test('Extended Phase 5 Review Scenarios: 2nd PO weighted avg, partial USD FX, un
   assert.equal(po1FxPay.cashPaidEtb, 1280000);
   assert.equal(po1FxPay.fxGainLossEtb, -80000);
 
-  // 2. Second PO at different FX rate (130): 2 Gens @ $9,000 @ 130 (FOB 2,340,000) + 160,000 freight = 2,500,000 (1,250,000/unit)
+  // 2. Second PO at different FX rate (130): 2 Gens @ $9,000 @ 130 (FOB 2,340,000) + 164,000 overhead = 2,504,000 (1,252,000/unit)
   const po2Alloc = allocateImportLandedCostsV2({
     items: [
       {
@@ -190,17 +192,33 @@ test('Extended Phase 5 Review Scenarios: 2nd PO weighted avg, partial USD FX, un
       },
     ],
     exchangeRateToEtb: 130,
-    costLines: [{ costType: 'freight', amountEtb: 160000 }],
+    costLines: [
+      { costType: 'freight', amountEtb: 100000 },
+      { costType: 'duty', amountEtb: 64000 },
+    ],
     allocationMethod: 'value',
   });
   assert.equal(po2Alloc.subtotalEtb, 2340000);
-  assert.equal(po2Alloc.totalAdditionalEtb, 160000);
-  assert.equal(po2Alloc.totalLandedCostEtb, 2500000);
-  assert.equal(po2Alloc.items[0].unitLandedCostEtb, 1250000);
+  assert.equal(po2Alloc.totalAdditionalEtb, 164000);
+  assert.equal(po2Alloc.totalLandedCostEtb, 2504000);
+  assert.equal(po2Alloc.items[0].unitLandedCostEtb, 1252000);
 
-  // Clean post-base Gen stock: 2 units @ 1,056,000 + 2 units @ 1,250,000 => weighted avg = 1,153,000.00
-  const genWeightedAvg = Number((((2 * 1056000 + 2 * 1250000) / 4)).toFixed(2));
-  assert.equal(genWeightedAvg, 1153000);
+  // Clean post-base Gen stock: 2 units @ 1,056,000 (2,112,000) + 2 units @ 1,252,000 (2,504,000) => weighted avg = 1,154,000.00
+  const genWeightedAvg = Number((((2 * 1056000 + 2 * 1252000) / 4)).toFixed(2));
+  assert.equal(genWeightedAvg, 1154000);
+
+  // 2b. Credit-Note Restock after weighted-avg change (1,056,000 -> 1,154,000):
+  //     Restock posts original sale-line cost (1,056,000) to DR 1400 / CR 5000 and updates weighted avg to 1,134,400.00
+  //     so Inventory Subledger (5 * 1,134,400 = 5,672,000) === GL 1400 (4,616,000 + 1,056,000 = 5,672,000).
+  const gl1400AfterRestock = 4 * genWeightedAvg + 1056000;
+  const newWeightedAfterRestock = Number((gl1400AfterRestock / 5).toFixed(2));
+  assert.equal(newWeightedAfterRestock, 1134400);
+  assert.deepEqual(computeReconciliationVariance(gl1400AfterRestock, Number((5 * newWeightedAfterRestock).toFixed(2))), {
+    journalEtb: 5672000,
+    subledgerEtb: 5672000,
+    varianceEtb: 0,
+    matched: true,
+  });
 
   // 3. Period-end unrealized FX @ USD = 132 strictly on supplier foreign FOB open portion (never overhead)
   const po1OpenFx = 26000 - 10000; // $16,000
@@ -233,14 +251,90 @@ test('Extended Phase 5 Review Scenarios: 2nd PO weighted avg, partial USD FX, un
   assert.equal(nonRoundTotal, 4259.27);
 });
 
-test('Phase 5 RBAC restricts finance modules strictly to super_admin, general_manager, and accountant', () => {
-  assert.equal(getPermissionsForRole(UserRole.SALESPERSON, true).canViewFinance, false);
-  assert.equal(getPermissionsForRole(UserRole.WAREHOUSE_EMPLOYEE, true).canViewFinance, false);
-  assert.equal(getPermissionsForRole(UserRole.SALES_MANAGER, true).canViewFinance, false);
-  assert.equal(getPermissionsForRole(UserRole.WAREHOUSE_MANAGER, true).canViewFinance, false);
-  assert.equal(getPermissionsForRole(UserRole.ACCOUNTANT, true).canViewFinance, true);
-  assert.equal(getPermissionsForRole(UserRole.GENERAL_MANAGER, true).canViewFinance, true);
-  assert.equal(getPermissionsForRole(UserRole.SUPER_ADMIN, true).canViewFinance, true);
+test('allocateImportLandedCostsV2 remainder rule sums exact cents across non-divisible amounts by value and weight', () => {
+  const items = [
+    {
+      productId: 'p1',
+      productName: 'Unit A',
+      modelNumber: 'A-1',
+      isSerialized: true,
+      quantity: 3,
+      unitForeignCost: 10,
+      unitWeightKg: 7,
+    },
+    {
+      productId: 'p2',
+      productName: 'Unit B',
+      modelNumber: 'B-1',
+      isSerialized: false,
+      quantity: 2,
+      unitForeignCost: 15,
+      unitWeightKg: 11,
+    },
+    {
+      productId: 'p3',
+      productName: 'Unit C',
+      modelNumber: 'C-1',
+      isSerialized: false,
+      quantity: 2,
+      unitForeignCost: 15,
+      unitWeightKg: 13,
+    },
+  ];
+  // Equal value 3x10x100 = 3000, 2x15x100 = 3000, 2x15x100 = 3000 => 9000 FOB + 1000 overhead = 10000
+  // Overhead split: 333.33 + 333.33 + 333.34 = 1000.00 exact!
+  const byVal = allocateImportLandedCostsV2({
+    items,
+    exchangeRateToEtb: 100,
+    costLines: [{ costType: 'freight', amountEtb: 1000 }],
+    allocationMethod: 'value',
+  });
+  const sumOverVal = Number(byVal.items.reduce((s, it) => s + (it.allocatedOverheadEtb ?? 0), 0).toFixed(2));
+  const sumLineVal = Number(byVal.items.reduce((s, it) => s + (it.lineLandedTotalEtb ?? 0), 0).toFixed(2));
+  assert.equal(sumOverVal, 1000);
+  assert.equal(sumLineVal, byVal.totalLandedCostEtb);
+  assert.equal(byVal.items[2].allocatedOverheadEtb, 333.34);
+
+  // Prime weight divisor: 21kg + 22kg + 26kg = 69kg with 1000 overhead
+  const byWt = allocateImportLandedCostsV2({
+    items,
+    exchangeRateToEtb: 100,
+    costLines: [{ costType: 'clearing', amountEtb: 1000 }],
+    allocationMethod: 'weight',
+  });
+  const sumOverWt = Number(byWt.items.reduce((s, it) => s + (it.allocatedOverheadEtb ?? 0), 0).toFixed(2));
+  const sumLineWt = Number(byWt.items.reduce((s, it) => s + (it.lineLandedTotalEtb ?? 0), 0).toFixed(2));
+  assert.equal(sumOverWt, 1000);
+  assert.equal(sumLineWt, byWt.totalLandedCostEtb);
+});
+
+test('Phase 5 RBAC restricts finance, cost, margin & valuation modules strictly to super_admin, general_manager, and accountant', () => {
+  for (const role of [
+    UserRole.SALESPERSON,
+    UserRole.SALES_MANAGER,
+    UserRole.WAREHOUSE_EMPLOYEE,
+    UserRole.WAREHOUSE_MANAGER,
+  ]) {
+    assert.equal(roleCanViewCosts(role), false);
+    const clientPerms = getClientPermissionsForRole(role, true);
+    assert.equal(clientPerms.canViewFinance, false);
+    assert.equal(clientPerms.canViewPurchaseCosts, false);
+    const serverPerms = getServerPolicyPermissionsForRole(role, true);
+    assert.equal(serverPerms.canViewFinance, false);
+    assert.equal(serverPerms.canViewPurchaseCosts, false);
+  }
+  assert.equal(getClientPermissionsForRole(UserRole.SALES_MANAGER, true).canViewImports, false);
+  assert.equal(getServerPolicyPermissionsForRole(UserRole.SALES_MANAGER, true).canViewImports, false);
+  assert.equal(getClientPermissionsForRole(UserRole.WAREHOUSE_MANAGER, true).canManageImports, true);
+  assert.equal(getServerPolicyPermissionsForRole(UserRole.WAREHOUSE_MANAGER, true).canManageImports, true);
+
+  for (const role of [UserRole.ACCOUNTANT, UserRole.GENERAL_MANAGER, UserRole.SUPER_ADMIN]) {
+    assert.equal(roleCanViewCosts(role), true);
+    assert.equal(getClientPermissionsForRole(role, true).canViewFinance, true);
+    assert.equal(getClientPermissionsForRole(role, true).canViewPurchaseCosts, true);
+    assert.equal(getServerPolicyPermissionsForRole(role, true).canViewFinance, true);
+    assert.equal(getServerPolicyPermissionsForRole(role, true).canViewPurchaseCosts, true);
+  }
 });
 
 test('EN and AM translations maintain strict 1:1 key parity and VAT collected label', () => {
@@ -250,7 +344,7 @@ test('EN and AM translations maintain strict 1:1 key parity and VAT collected la
   assert.equal(TRANSLATIONS.en.pnlVatCollected, 'VAT collected');
 });
 
-test('Phase 5 migrations 013-018 enforce SET search_path = "", FORCE RLS, backup/cleanup parity & never edit 001-012', () => {
+test('Phase 5 & Pre-Phase 6 migrations 013-019 enforce SET search_path = "", FORCE RLS, backup/cleanup parity & never edit 001-018', () => {
   const migDir = path.resolve(process.cwd(), 'supabase/migrations');
   const phase5Files = [
     '013_phase5_accounting_schema_coa_periods_fx_lc.sql',
@@ -259,6 +353,7 @@ test('Phase 5 migrations 013-018 enforce SET search_path = "", FORCE RLS, backup
     '016_phase5_backup_restore_and_cleanup_updates.sql',
     '017_phase5_reconciliation_and_fx_sync.sql',
     '018_phase5_review_accrued_import_vat_valuation_and_locks.sql',
+    '019_pre_phase6_valuation_rounding_isolation_and_mode_lock.sql',
   ];
 
   for (const file of phase5Files) {
@@ -313,5 +408,25 @@ test('Phase 5 migrations 013-018 enforce SET search_path = "", FORCE RLS, backup
     '_assert_period_open',
   ]) {
     assert.ok(sql018.includes(token), `018 must include ${token}`);
+  }
+  const sql019 = fs.readFileSync(
+    path.join(migDir, '019_pre_phase6_valuation_rounding_isolation_and_mode_lock.sql'),
+    'utf8',
+  );
+  for (const token of [
+    'disable_legacy_offline_modes',
+    'get_workspace_boot_status',
+    'purchase_cost_exact_etb',
+    'unit_cost_exact_etb',
+    'allocated_overhead_etb',
+    'line_landed_total_etb',
+    'received_landed_etb',
+    'sale_lines_privileged',
+    'suppliers_public',
+    'purchase_orders_public',
+    'purchase_order_lines_public',
+    'LEGACY_MODES_LOCK_UPDATED',
+  ]) {
+    assert.ok(sql019.includes(token), `019 must include ${token}`);
   }
 });

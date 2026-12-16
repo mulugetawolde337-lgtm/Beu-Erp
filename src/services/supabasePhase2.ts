@@ -311,7 +311,7 @@ export async function fetchSupabaseCustomersAndSales(params: {
   const canCost = roleCanViewCosts(params.role);
   const saleLinesQuery = canCost
     ? supabase
-        .from('sale_lines')
+        .from('sale_lines_privileged')
         .select('id, sale_id, product_id, warehouse_id, quantity, unit_price_etb, unit_cost_etb, serial_numbers, warranty_months, line_total_etb')
     : supabase
         .from('sale_lines')

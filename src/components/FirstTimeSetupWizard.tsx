@@ -28,6 +28,7 @@ interface FirstTimeSetupWizardProps {
   onCompleteSetup: (payload: CompleteFirstTimeSetupPayload) => Promise<void>;
   onGoToLogin: () => void;
   supabaseConfigured?: boolean;
+  legacyModesDisabled?: boolean;
 }
 
 export function FirstTimeSetupWizard({
@@ -36,6 +37,7 @@ export function FirstTimeSetupWizard({
   onCompleteSetup,
   onGoToLogin,
   supabaseConfigured = false,
+  legacyModesDisabled = false,
 }: FirstTimeSetupWizardProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
@@ -56,7 +58,7 @@ export function FirstTimeSetupWizard({
   const [step2ErrorKey, setStep2ErrorKey] = useState<TranslationKey | null>(null);
 
   // Step 3: Finish (server-authoritative Supabase when configured, else offline fallback)
-  const [useLocalOnly, setUseLocalOnly] = useState(!supabaseConfigured);
+  const [useLocalOnly, setUseLocalOnly] = useState(!supabaseConfigured && !legacyModesDisabled);
   const [saving, setSaving] = useState(false);
   const [step3Error, setStep3Error] = useState<string | null>(null);
 
@@ -114,7 +116,7 @@ export function FirstTimeSetupWizard({
         adminEmail: adminEmail.trim().toLowerCase(),
         adminPassword,
         preferredLanguage: language,
-        useLocalOnly,
+        useLocalOnly: !supabaseConfigured && !legacyModesDisabled ? useLocalOnly : false,
       });
     } catch (err) {
       const fbKey = mapFirebaseAuthErrorCode(err);
@@ -545,7 +547,7 @@ export function FirstTimeSetupWizard({
                   </div>
                 </div>
 
-                {!supabaseConfigured && (
+                {!supabaseConfigured && !legacyModesDisabled && (
                   <label className="flex items-start gap-3 p-3.5 rounded-xl border border-neutral-200 bg-[#F9FAFB] cursor-pointer">
                     <input
                       id="setup-offline-local"

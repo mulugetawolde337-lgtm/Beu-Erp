@@ -62,17 +62,31 @@ export function allocateImportLandedCosts(params: {
   const subtotalEtb = roundEtb(lineFobEtb.reduce((acc, v) => acc + v, 0));
   const totalUnits = params.items.reduce((acc, it) => acc + Math.max(1, Math.trunc(it.quantity)), 0);
 
+  let lastEligibleIdx = params.items.length - 1;
+  params.items.forEach((item, idx) => {
+    const qty = Math.max(1, Math.trunc(item.quantity));
+    if (subtotalEtb > 0) {
+      if (lineFobEtb[idx] > 0) lastEligibleIdx = idx;
+    } else if (qty > 0) {
+      lastEligibleIdx = idx;
+    }
+  });
+
+  let allocSum = 0;
   const allocatedItems: ImportOrderItem[] = params.items.map((item, idx) => {
     const qty = Math.max(1, Math.trunc(item.quantity));
     const fobLine = lineFobEtb[idx];
-    const share =
-      subtotalEtb > 0
-        ? fobLine / subtotalEtb
-        : totalUnits > 0
-          ? qty / totalUnits
-          : 0;
-    const allocatedExtra = totalAdditionalEtb * share;
-    const unitLandedCostEtb = roundEtb((fobLine + allocatedExtra) / qty);
+    let allocatedOverheadEtb: number;
+    if (idx === lastEligibleIdx) {
+      allocatedOverheadEtb = roundEtb(totalAdditionalEtb - allocSum);
+    } else if (subtotalEtb > 0) {
+      allocatedOverheadEtb = fobLine > 0 ? roundEtb(totalAdditionalEtb * (fobLine / subtotalEtb)) : 0;
+    } else {
+      allocatedOverheadEtb = totalUnits > 0 ? roundEtb(totalAdditionalEtb * (qty / totalUnits)) : 0;
+    }
+    allocSum = roundEtb(allocSum + allocatedOverheadEtb);
+    const lineLandedTotalEtb = roundEtb(fobLine + allocatedOverheadEtb);
+    const unitLandedCostEtb = roundEtb(lineLandedTotalEtb / qty);
     return {
       productId: item.productId,
       productName: item.productName,
@@ -81,6 +95,8 @@ export function allocateImportLandedCosts(params: {
       quantity: qty,
       unitForeignCost: roundEtb(item.unitForeignCost),
       unitLandedCostEtb,
+      allocatedOverheadEtb,
+      lineLandedTotalEtb,
     };
   });
 
@@ -162,7 +178,7 @@ export function allocateImportLandedCostsV2(params: {
   const lineWeights = params.items.map((item) => {
     const qty = Math.max(1, Math.trunc(item.quantity));
     const w = Math.max(0, Number(item.unitWeightKg) || 0);
-    return qty * w;
+    return Math.round(qty * w * 1000) / 1000;
   });
 
   const subtotalEtb = roundEtb(lineFobEtb.reduce((acc, v) => acc + v, 0));
@@ -172,20 +188,38 @@ export function allocateImportLandedCostsV2(params: {
   const effectiveAllocationMethod: 'value' | 'weight' =
     params.allocationMethod === 'weight' && totalWeightKg > 0 ? 'weight' : 'value';
 
+  let lastEligibleIdx = params.items.length - 1;
+  params.items.forEach((_item, idx) => {
+    if (effectiveAllocationMethod === 'weight' && totalWeightKg > 0) {
+      if (lineWeights[idx] > 0) lastEligibleIdx = idx;
+    } else if (subtotalEtb > 0) {
+      if (lineFobEtb[idx] > 0) lastEligibleIdx = idx;
+    } else {
+      lastEligibleIdx = idx;
+    }
+  });
+
+  let allocSum = 0;
   const allocatedItems: ImportOrderItem[] = params.items.map((item, idx) => {
     const qty = Math.max(1, Math.trunc(item.quantity));
     const fobLine = lineFobEtb[idx];
     const lineWeight = lineWeights[idx];
-    const share =
-      effectiveAllocationMethod === 'weight' && totalWeightKg > 0
-        ? lineWeight / totalWeightKg
-        : subtotalEtb > 0
-          ? fobLine / subtotalEtb
-          : totalUnits > 0
-            ? qty / totalUnits
-            : 0;
-    const allocatedExtra = totalAdditionalEtb * share;
-    const unitLandedCostEtb = roundEtb((fobLine + allocatedExtra) / qty);
+    let allocatedOverheadEtb: number;
+    if (idx === lastEligibleIdx) {
+      allocatedOverheadEtb = roundEtb(totalAdditionalEtb - allocSum);
+    } else if (effectiveAllocationMethod === 'weight' && totalWeightKg > 0) {
+      allocatedOverheadEtb =
+        lineWeight > 0 ? roundEtb(totalAdditionalEtb * (lineWeight / totalWeightKg)) : 0;
+    } else if (subtotalEtb > 0) {
+      allocatedOverheadEtb =
+        fobLine > 0 ? roundEtb(totalAdditionalEtb * (fobLine / subtotalEtb)) : 0;
+    } else {
+      allocatedOverheadEtb =
+        totalUnits > 0 ? roundEtb(totalAdditionalEtb * (qty / totalUnits)) : 0;
+    }
+    allocSum = roundEtb(allocSum + allocatedOverheadEtb);
+    const lineLandedTotalEtb = roundEtb(fobLine + allocatedOverheadEtb);
+    const unitLandedCostEtb = roundEtb(lineLandedTotalEtb / qty);
     return {
       productId: item.productId,
       productName: item.productName,
@@ -194,6 +228,8 @@ export function allocateImportLandedCostsV2(params: {
       quantity: qty,
       unitForeignCost: roundEtb(item.unitForeignCost),
       unitLandedCostEtb,
+      allocatedOverheadEtb,
+      lineLandedTotalEtb,
     };
   });
 

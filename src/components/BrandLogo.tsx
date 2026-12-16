@@ -26,9 +26,9 @@ export function BrandLogo({
   surface = 'dark',
   className = '',
 }: BrandLogoProps) {
-  const beuTextClass = surface === 'dark' ? 'text-white' : 'text-[#0B0C0E]';
-  const erpTextClass = surface === 'dark' ? 'text-[#FACC15]' : 'text-[#CA8A04]';
-  const barCutoutFill = surface === 'dark' ? '#0B0C0E' : '#111317';
+  const beuTextClass = surface === 'dark' ? 'text-white' : 'text-[#0A0A0A]';
+  const erpTextClass = surface === 'dark' ? 'text-[#FFC800]' : 'text-[#7A5900]';
+  const barCutoutFill = surface === 'dark' ? '#0A0A0A' : '#141414';
   const textScale = TEXT_SIZES[size];
 
   return (
@@ -45,8 +45,8 @@ export function BrandLogo({
         {/* Main Hexagon Emblem */}
         <polygon
           points="30,30 74,30 94,64 74,98 30,98 10,64"
-          fill="#FACC15"
-          stroke="#FACC15"
+          fill="#FFC800"
+          stroke="#FFC800"
           strokeWidth="6"
           strokeLinejoin="round"
         />
@@ -57,15 +57,15 @@ export function BrandLogo({
         {/* Ascending Growth Micro-Hexagons */}
         <polygon
           points="84,18 93,18 97.5,25.5 93,33 84,33 79.5,25.5"
-          fill="#FACC15"
+          fill="#FFC800"
         />
         <polygon
           points="102,11 108.5,11 111.75,16.5 108.5,22 102,22 98.75,16.5"
-          fill="#FACC15"
+          fill="#FFC800"
         />
         <polygon
           points="115,6 119.5,6 121.75,9.8 119.5,13.6 115,13.6 112.75,9.8"
-          fill="#FACC15"
+          fill="#FFC800"
         />
       </svg>
 

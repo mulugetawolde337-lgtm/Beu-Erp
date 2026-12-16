@@ -163,23 +163,29 @@ test('sanitizes and validates company logo URLs and optional emails safely', () 
   assert.equal(isValidOptionalCompanyEmail('invalid-email'), false);
 });
 
-test('resolves single-use setup and strict authentication entry routes', () => {
-  // Unconfigured organization -> shows setup on / and /setup, login on /login
-  assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/' }), 'setup');
+test('resolves single-use setup and public entry routes', () => {
+  // Unconfigured organization -> public landing on /, setup ONLY via /setup, signin on /signin or /login
+  assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/' }), 'landing');
   assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/setup' }), 'setup');
-  assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/login' }), 'login');
+  assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/signin' }), 'signin');
+  assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/login' }), 'signin');
+  assert.equal(resolveEntryRoute({ orgConfigured: false, isAuthenticated: false, pathname: '/request-access' }), 'request_access');
 
   // Configured organization -> setup is locked out even if visiting /setup
-  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/' }), 'login');
-  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/setup' }), 'login');
+  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/' }), 'landing');
+  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/setup' }), 'landing');
+  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/signin' }), 'signin');
+  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: false, pathname: '/request-access' }), 'request_access');
   assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: true, pathname: '/setup' }), 'app');
   assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: true, pathname: '/' }), 'app');
+  assert.equal(resolveEntryRoute({ orgConfigured: true, isAuthenticated: true, pathname: '/signin' }), 'app');
 });
 
-test('English and Amharic translations stay synchronized with neutral login copy', () => {
+test('English and Amharic translations stay synchronized with generic login error copy', () => {
   const enKeys = Object.keys(TRANSLATIONS.en).sort();
   const amKeys = Object.keys(TRANSLATIONS.am).sort();
   assert.deepEqual(enKeys, amKeys);
+  assert.equal(TRANSLATIONS.en.errInvalidCredentials, 'Wrong email or password');
   assert.equal(TRANSLATIONS.en.signInTitle, 'Welcome Back');
   assert.equal(TRANSLATIONS.en.signInDesc, 'Sign in to your workspace.');
   assert.equal(

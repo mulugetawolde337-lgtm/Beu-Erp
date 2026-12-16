@@ -53,9 +53,11 @@ export function roleRequiresMfa(role: UserRole | DbUserRole | undefined): boolea
 export function roleCanViewCosts(role: UserRole | DbUserRole | undefined): boolean {
   if (!role) return false;
   return (
-    role !== UserRole.SALESPERSON &&
-    role !== UserRole.WAREHOUSE_EMPLOYEE &&
-    role !== 'salesperson' &&
-    role !== 'warehouse_employee'
+    role === UserRole.SUPER_ADMIN ||
+    role === UserRole.GENERAL_MANAGER ||
+    role === UserRole.ACCOUNTANT ||
+    role === 'super_admin' ||
+    role === 'general_manager' ||
+    role === 'accountant'
   );
 }
