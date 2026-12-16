@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Building2, CheckCircle2, Download, HardDrive, Printer, Upload } from 'lucide-react';
-import { CompanyProfile, Language, Product, StockMovement } from '../types/erp';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { AlertTriangle, Building2, CheckCircle2, Download, HardDrive, Printer, Upload } from 'lucide-react';
+import { CompanyProfile, InventoryValuationReport, Language, Product, StockMovement } from '../types/erp';
 import {
   computeDashboardMetrics,
   formatEtb,
@@ -12,6 +12,7 @@ import {
 } from '../utils/inventoryLogic';
 import { t, translateEnumLabel } from '../i18n/translations';
 import { RolePermissions } from '../utils/rbac';
+import { getInventoryValuationReportSupabase } from '../services/supabasePhase5';
 import { BrandLogo } from './BrandLogo';
 
 interface ReportsViewProps {
@@ -20,6 +21,7 @@ interface ReportsViewProps {
   products: Product[];
   movements: StockMovement[];
   permissions: RolePermissions;
+  supabaseMode?: boolean;
   isLocalMode?: boolean;
   onExportLocalBackup?: () => void;
   onImportLocalBackup?: (rawJson: string) => Promise<boolean>;
@@ -43,6 +45,7 @@ export function ReportsView({
   products,
   movements,
   permissions,
+  supabaseMode = false,
   isLocalMode = false,
   onExportLocalBackup,
   onImportLocalBackup,
@@ -50,7 +53,26 @@ export function ReportsView({
   const [warehouseFilter, setWarehouseFilter] = useState('all');
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
+  const [valuationReport, setValuationReport] = useState<InventoryValuationReport | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!supabaseMode || !permissions.canViewFinance) {
+      setValuationReport(null);
+      return;
+    }
+    let active = true;
+    getInventoryValuationReportSupabase()
+      .then((res) => {
+        if (active) setValuationReport(res);
+      })
+      .catch(() => {
+        if (active) setValuationReport(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [supabaseMode, permissions.canViewFinance, products]);
   const companySlug = (company.companyName || 'beu-erp')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -268,13 +290,46 @@ export function ReportsView({
         </select>
       </div>
 
+      {/* Server Inventory Valuation GL 1400 Verification (Finance Roles in Cloud Mode) */}
+      {supabaseMode && permissions.canViewFinance && valuationReport && (
+        <div
+          className={`rounded-xl border p-4 space-y-3 ${
+            valuationReport.hasVariance
+              ? 'bg-red-50 border-red-300 text-red-900'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold">
+              {valuationReport.hasVariance ? (
+                <AlertTriangle className="w-4 h-4 text-red-700" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+              )}
+              <span>
+                {t(language, 'inventoryValuationLabel')} · {t(language, 'glInventory1400Label')}:{' '}
+                {formatEtb(valuationReport.glInventoryEtb)} vs {t(language, 'subledgerValuationLabel')}:{' '}
+                {formatEtb(valuationReport.subledgerTotalEtb)}
+              </span>
+            </div>
+            <span className="font-mono text-xs font-bold">
+              {t(language, 'varianceLabel')}: {formatEtb(valuationReport.varianceEtb)}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Valuation Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {permissions.canViewPurchaseCosts && (
           <div className="bg-white border border-neutral-200 rounded-xl p-5">
             <p className="text-xs font-medium text-neutral-500">{t(language, 'reportTotalCost')}</p>
             <p className="font-mono text-2xl font-bold text-[#0B0C0E] mt-2 tabular-nums">
-              {formatEtb(summary.totalInventoryValueEtb)}
+              {formatEtb(
+                supabaseMode && permissions.canViewFinance && valuationReport && warehouseFilter === 'all'
+                  ? valuationReport.subledgerTotalEtb
+                  : summary.totalInventoryValueEtb,
+              )}
             </p>
           </div>
         )}

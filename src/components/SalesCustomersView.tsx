@@ -102,6 +102,7 @@ interface SalesCustomersViewProps {
     amountEtb: number,
     account: FinancialAccount,
     reference?: string,
+    paymentDate?: string,
   ) => Promise<void>;
   onSaveServerDraft?: (input: {
     docType: SaleDocType;
@@ -228,6 +229,7 @@ export function SalesCustomersView({
   const [payAmount, setPayAmount] = useState('');
   const [payAccount, setPayAccount] = useState<FinancialAccount>('Bank');
   const [payReference, setPayReference] = useState('');
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   // Finalize Server Draft Modal
   const [finalizeTarget, setFinalizeTarget] = useState<SaleRecord | null>(null);
@@ -564,10 +566,17 @@ export function SalesCustomersView({
     }
     setBusy(true);
     try {
-      await onRecordPayment(payTarget.id, amt, payAccount, payReference);
+      await onRecordPayment(
+        payTarget.id,
+        amt,
+        payAccount,
+        payReference,
+        supabaseMode ? payDate : undefined,
+      );
       setPayTarget(null);
       setPayAmount('');
       setPayReference('');
+      setPayDate(new Date().toISOString().slice(0, 10));
     } catch (err) {
       setErrorMsg(formatPhase2Error(err, language));
     } finally {
@@ -1110,6 +1119,7 @@ export function SalesCustomersView({
                                   setPayAmount(String(remaining));
                                   setPayAccount(s.paymentAccount);
                                   setPayReference(s.documentNumber);
+                                  setPayDate(new Date().toISOString().slice(0, 10));
                                   setPayTarget(s);
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#FACC15] text-[#0B0C0E] text-xs font-bold hover:bg-[#EAB308] cursor-pointer"
@@ -1982,6 +1992,20 @@ export function SalesCustomersView({
                   className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg"
                 />
               </div>
+              {supabaseMode && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                    {t(language, 'paymentDateLabel')}
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                  />
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"

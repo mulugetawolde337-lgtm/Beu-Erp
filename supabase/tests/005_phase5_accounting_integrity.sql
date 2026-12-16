@@ -15,6 +15,13 @@
 --  10. LC / Bank margin posting, release on close, expiry alerts & zero cash variance
 --  11. Strict role isolation (salesperson & warehouse_employee denied all finance/ledgers)
 --  12. Backup export, dry-run restore, Safe Cleanup protection & audit hash chain
+--  13. Phase 5 Review Scenarios:
+--      - Accrued Import Costs (2050) vs Supplier AP (2000) split & cost-line settlement
+--      - 2nd PO at different FX rate (weighted-avg cost) & Inventory Valuation report
+--      - Partial USD payment with rate change (realized FX) & period-end unrealized FX
+--      - Discounted sale, VAT rounding on non-round prices, configurable VAT Input (1350)
+--      - Payments dated in closed period rejected (PERIOD_LOCKED)
+--      - Period close blocked on reconciliation variance unless super_admin MFA override
 -- ============================================================================
 
 BEGIN;
@@ -85,6 +92,30 @@ DECLARE
   v_weighted_cost numeric(14,2);
   v_pump_weighted numeric(14,2);
   v_s4_draft jsonb;
+
+  -- Phase 5 Review test variables
+  v_coa_vat_name text;
+  v_sup_ap_after_po1 numeric(14,2);
+  v_inv_val jsonb;
+  v_po1_freight_id uuid;
+  v_po1_clearing_id uuid;
+  v_cost_pay jsonb;
+  v_po1_fx_pay jsonb;
+  v_po2 jsonb;
+  v_po2_id uuid;
+  v_po2_freight_id uuid;
+  v_po2_grn jsonb;
+  v_gen_weighted numeric(14,2);
+  v_s_disc_draft jsonb;
+  v_s_disc_id uuid;
+  v_s_round_draft jsonb;
+  v_s_round_id uuid;
+  v_exp_vat jsonb;
+  v_vat_in_enabled boolean;
+  v_prev_date date := (date_trunc('month', CURRENT_DATE) - interval '5 days')::date;
+  v_prev_yr integer := EXTRACT(YEAR FROM (date_trunc('month', CURRENT_DATE) - interval '5 days'))::integer;
+  v_prev_mo integer := EXTRACT(MONTH FROM (date_trunc('month', CURRENT_DATE) - interval '5 days'))::integer;
+  v_je_var jsonb;
 BEGIN
   -- --------------------------------------------------------------------------
   -- 1. MANDATORY AUDIT: Every SECURITY DEFINER function sets search_path = ''
@@ -199,8 +230,20 @@ BEGIN
   );
   ASSERT (v_grn1 ->> 'receipt_number') LIKE 'GRN-%' AND (v_grn1 ->> 'status') = 'Received',
     format('Expected GRN-* and status Received, got %s', v_grn1::text);
-  ASSERT ROUND((v_grn1 ->> 'receipt_landed_etb')::numeric, 2) = 3432000.00,
-    'GRN landed total mismatch';
+  ASSERT ROUND((v_grn1 ->> 'receipt_landed_etb')::numeric, 2) = 3432000.00
+     AND ROUND((v_grn1 ->> 'merchandise_etb')::numeric, 2) = 3120000.00
+     AND ROUND((v_grn1 ->> 'overhead_etb')::numeric, 2) = 312000.00,
+    format('GRN landed/merchandise/overhead split mismatch: %s', v_grn1::text);
+
+  -- Supplier AP must equal foreign merchandise FOB (3,120,000), NOT total landed (3,432,000)
+  SELECT total_payable_etb INTO v_sup_ap_after_po1 FROM public.suppliers WHERE id = v_sup_id;
+  ASSERT ROUND(v_sup_ap_after_po1, 2) = 3120000.00,
+    format('Expected supplier total_payable_etb 3,120,000.00, got %s', v_sup_ap_after_po1);
+
+  -- Verify 2200 is labeled 'VAT collected' in Chart of Accounts
+  SELECT name INTO v_coa_vat_name FROM public.chart_of_accounts WHERE code = '2200';
+  ASSERT v_coa_vat_name = 'VAT collected',
+    format('Expected account 2200 name "VAT collected", got %s', v_coa_vat_name);
 
   -- Sale 1: 1 Generator @ 1,400,000 + 15% VAT = 1,610,000 paid in full via Bank
   v_s1_draft := public.save_sale_draft(
@@ -260,6 +303,11 @@ BEGIN
     format('Balance sheet does not balance: %s', v_after_bs::text);
   ASSERT (v_recon ->> 'is_reconciled')::boolean = true,
     format('Accounting reconciliation detected variance: %s', v_recon::text);
+
+  v_inv_val := public.get_inventory_valuation_report_server(CURRENT_DATE);
+  ASSERT (v_inv_val ->> 'has_variance')::boolean = false
+     AND ABS((v_inv_val ->> 'variance_etb')::numeric) <= 0.05,
+    format('Inventory valuation variance detected: %s', v_inv_val::text);
 
   ASSERT ROUND((v_after_pnl ->> 'gross_sales_revenue_etb')::numeric - (v_base_pnl ->> 'gross_sales_revenue_etb')::numeric, 2) = 1700000.00,
     'Worked scenario gross revenue delta must equal 1,700,000.00';
@@ -563,7 +611,229 @@ BEGIN
   ASSERT jsonb_array_length(v_sup_stmt -> 'transactions') >= 4, 'Expected POs & FX payments in supplier statement';
 
   -- --------------------------------------------------------------------------
-  -- 8. STRICT ROLE ISOLATION (SALESPERSON & WAREHOUSE_EMPLOYEE DENIED ALL FINANCE)
+  -- 8. PHASE 5 REVIEW EXTENDED SCENARIOS
+  -- --------------------------------------------------------------------------
+  -- 8a. Settle PO1 freight cost line (120,000) via Accrued Import Costs (2050)
+  SELECT id INTO v_po1_freight_id
+  FROM public.purchase_order_cost_lines
+  WHERE purchase_order_id = v_po1_id AND cost_type = 'freight'
+  LIMIT 1;
+  SELECT id INTO v_po1_clearing_id
+  FROM public.purchase_order_cost_lines
+  WHERE purchase_order_id = v_po1_id AND cost_type = 'clearing'
+  LIMIT 1;
+
+  v_cost_pay := public.record_import_cost_payment_server(
+    v_po1_freight_id, 120000, 0, 'Bank', 'Bank Transfer', 'FRT-PAID-1', CURRENT_DATE
+  );
+  ASSERT ROUND((v_cost_pay ->> 'cash_outflow_etb')::numeric, 2) = 120000.00,
+    format('Expected cost line cash outflow 120,000.00, got %s', v_cost_pay::text);
+
+  -- 8b. Partial USD payment on PO1 ($10,000 @ spot 128 vs booked 120) -> Realized FX Loss -80,000
+  v_po1_fx_pay := public.record_import_payment_fx_server(
+    v_po1_id, 10000, 128, 'Bank', 'Bank Transfer', 'PO1-FX-10K', CURRENT_DATE
+  );
+  ASSERT ROUND((v_po1_fx_pay ->> 'ap_settled_etb')::numeric, 2) = 1200000.00
+     AND ROUND((v_po1_fx_pay ->> 'cash_paid_etb')::numeric, 2) = 1280000.00
+     AND ROUND((v_po1_fx_pay ->> 'realized_fx_gain_loss_etb')::numeric, 2) = -80000.00,
+    format('PO1 partial USD FX mismatch: %s', v_po1_fx_pay::text);
+
+  -- 8c. Second PO at different FX rate (130): 2 Gens @ $9,000 + 164,000 overhead = 2,504,000 (1,252,000/unit)
+  -- Prior Gen balance: 4 units @ 972,000.00 => new weighted avg = (3,888,000 + 2,504,000) / 6 = 1,065,333.33
+  SELECT purchase_cost_etb INTO v_gen_weighted FROM public.products WHERE id = v_gen_id;
+  ASSERT v_gen_weighted = 972000.00,
+    format('Expected pre-PO2 Gen weighted cost 972,000.00, got %s', v_gen_weighted);
+
+  v_po2 := public.create_purchase_order_v2_server(
+    v_sup_id, 'USD', 130, 'Kaliti Main Hub', '2nd PO Weighted Avg & FX Test',
+    jsonb_build_array(jsonb_build_object('productId', v_gen_id, 'quantity', 2, 'unitForeignCost', 9000)),
+    jsonb_build_array(
+      jsonb_build_object('costType', 'freight', 'description', 'PO2 Freight', 'amountEtb', 100000),
+      jsonb_build_object('costType', 'duty', 'description', 'PO2 Customs Duty', 'amountEtb', 64000)
+    ),
+    'value'
+  );
+  v_po2_id := (v_po2 ->> 'id')::uuid;
+  SELECT id INTO v_po2_freight_id
+  FROM public.purchase_order_cost_lines
+  WHERE purchase_order_id = v_po2_id AND cost_type = 'freight'
+  LIMIT 1;
+
+  v_po2_grn := public.receive_purchase_order_partial_server(
+    v_po2_id,
+    jsonb_build_array(jsonb_build_object('productId', v_gen_id, 'quantity', 2, 'serialNumbers', jsonb_build_array('PH5-GEN-05', 'PH5-GEN-06'))),
+    CURRENT_DATE, 'PO2 Full Receipt'
+  );
+  ASSERT ROUND((v_po2_grn ->> 'merchandise_etb')::numeric, 2) = 2340000.00
+     AND ROUND((v_po2_grn ->> 'overhead_etb')::numeric, 2) = 164000.00,
+    format('PO2 GRN split mismatch: %s', v_po2_grn::text);
+
+  SELECT purchase_cost_etb INTO v_gen_weighted FROM public.products WHERE id = v_gen_id;
+  ASSERT v_gen_weighted = 1065333.33,
+    format('Expected Gen weighted avg cost 1,065,333.33, got %s', v_gen_weighted);
+
+  -- 8d. Unrealized FX at period end (spot USD = 132) strictly on foreign supplier FOB open portion
+  v_unrealized := public.get_unrealized_fx_report_server(jsonb_build_object('USD', 132));
+  ASSERT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_unrealized -> 'rows') r
+    WHERE (r ->> 'po_id')::uuid = v_po1_id
+      AND ROUND((r ->> 'open_foreign')::numeric, 2) = 16000.00
+      AND ROUND((r ->> 'booked_etb')::numeric, 2) = 1920000.00
+      AND ROUND((r ->> 'spot_etb')::numeric, 2) = 2112000.00
+      AND ROUND((r ->> 'unrealized_gain_loss_etb')::numeric, 2) = -192000.00
+  ), format('PO1 unrealized FX row mismatch: %s', v_unrealized::text);
+  ASSERT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_unrealized -> 'rows') r
+    WHERE (r ->> 'po_id')::uuid = v_po2_id
+      AND ROUND((r ->> 'open_foreign')::numeric, 2) = 18000.00
+      AND ROUND((r ->> 'booked_etb')::numeric, 2) = 2340000.00
+      AND ROUND((r ->> 'spot_etb')::numeric, 2) = 2376000.00
+      AND ROUND((r ->> 'unrealized_gain_loss_etb')::numeric, 2) = -36000.00
+  ), format('PO2 unrealized FX row mismatch: %s', v_unrealized::text);
+
+  -- 8e. Discounted Sale: 1 Gen @ 1,500,000 w/ 10% discount => net 1,350,000 + 15% VAT 202,500 = 1,552,500
+  v_s_disc_draft := public.save_sale_draft(
+    'Invoice', v_cust_a,
+    jsonb_build_array(jsonb_build_object(
+      'productId', v_gen_id, 'quantity', 1, 'unitPriceEtb', 1500000,
+      'serialNumbers', jsonb_build_array('PH5-GEN-05')
+    )),
+    true, 10, v_salesperson_uid, 'HQ', '10% Discounted Sale', false, NULL, NULL
+  );
+  v_s_disc_id := (v_s_disc_draft ->> 'id')::uuid;
+  ASSERT ROUND((v_s_disc_draft ->> 'tax_amount_etb')::numeric, 2) = 202500.00
+     AND ROUND((v_s_disc_draft ->> 'total_amount_etb')::numeric, 2) = 1552500.00,
+    format('Discounted sale totals mismatch: %s', v_s_disc_draft::text);
+  PERFORM public.finalize_invoice(v_s_disc_id, 552500, 'Bank', 'Bank Transfer', 'INV-DISC-1');
+
+  -- 8f. VAT Rounding on non-round prices: 3 Pumps @ 1,234.57 => sub 3,703.71, VAT 555.56, total 4,259.27
+  v_s_round_draft := public.save_sale_draft(
+    'Invoice', v_cust_a,
+    jsonb_build_array(jsonb_build_object('productId', v_pump_id, 'quantity', 3, 'unitPriceEtb', 1234.57)),
+    true, 0, v_salesperson_uid, 'HQ', 'VAT rounding test', false, NULL, NULL
+  );
+  v_s_round_id := (v_s_round_draft ->> 'id')::uuid;
+  ASSERT ROUND((v_s_round_draft ->> 'subtotal_etb')::numeric, 2) = 3703.71
+     AND ROUND((v_s_round_draft ->> 'tax_amount_etb')::numeric, 2) = 555.56
+     AND ROUND((v_s_round_draft ->> 'total_amount_etb')::numeric, 2) = 4259.27,
+    format('Non-round VAT rounding mismatch: %s', v_s_round_draft::text);
+  PERFORM public.finalize_invoice(v_s_round_id, 4259.27, 'Cash', 'Cash', 'INV-RND-1');
+
+  -- 8g. Configurable VAT Input (1350): default OFF blocks VAT Input; enabled posts 1350 + stays reconciled
+  SELECT vat_input_enabled INTO v_vat_in_enabled FROM public.settings ORDER BY created_at ASC LIMIT 1;
+  ASSERT v_vat_in_enabled = false, 'settings.vat_input_enabled must default to false';
+
+  BEGIN
+    PERFORM public.create_expense_server(
+      'Utilities', 'VAT input blocked when disabled', 10000, 'Bank Transfer', 'Bank', 'EXP-VAT-OFF', CURRENT_DATE, '6100', 1500
+    );
+    RAISE EXCEPTION 'Expected VAT_INPUT_DISABLED';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%VAT_INPUT_DISABLED%', format('Expected VAT_INPUT_DISABLED, got: %s', v_err);
+  END;
+
+  PERFORM public.update_financial_settings_server(NULL, NULL, false, NULL, true);
+  v_exp_vat := public.create_expense_server(
+    'Utilities', 'Electricity w/ recoverable VAT', 10000, 'Bank Transfer', 'Bank', 'EXP-VAT-ON', CURRENT_DATE, '6100', 1500
+  );
+  PERFORM public.record_import_cost_payment_server(
+    v_po1_clearing_id, 12000, 1800, 'Bank', 'Bank Transfer', 'CLR-VAT-1', CURRENT_DATE
+  );
+
+  v_recon := public.get_accounting_reconciliation_server();
+  ASSERT (v_recon ->> 'is_reconciled')::boolean = true,
+    format('Reconciliation failed after extended PO2/FX/Discount/VAT Input scenarios: %s', v_recon::text);
+
+  v_inv_val := public.get_inventory_valuation_report_server(CURRENT_DATE);
+  ASSERT (v_inv_val ->> 'has_variance')::boolean = false,
+    format('Inventory valuation report flagged unexpected variance: %s', v_inv_val::text);
+
+  -- 8h. Payment dated in a closed period MUST be rejected (sale, supplier FX, import cost line)
+  PERFORM public.close_accounting_period_server(v_prev_yr, v_prev_mo, 'Lock prior month for payment test');
+
+  BEGIN
+    PERFORM public.record_sale_payment_server(v_s_disc_id, 100000, 'Bank', 'Bank Transfer', 'LOCKED-SALE-PAY', v_prev_date);
+    RAISE EXCEPTION 'Expected PERIOD_LOCKED on closed-period sale payment';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%PERIOD_LOCKED%', format('Expected PERIOD_LOCKED on sale payment, got: %s', v_err);
+  END;
+
+  BEGIN
+    PERFORM public.record_import_payment_fx_server(v_po1_id, 1000, 130, 'Bank', 'Bank Transfer', 'LOCKED-FX-PAY', v_prev_date);
+    RAISE EXCEPTION 'Expected PERIOD_LOCKED on closed-period supplier FX payment';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%PERIOD_LOCKED%', format('Expected PERIOD_LOCKED on FX payment, got: %s', v_err);
+  END;
+
+  BEGIN
+    PERFORM public.record_import_cost_payment_server(v_po2_freight_id, 50000, 0, 'Bank', 'Bank Transfer', 'LOCKED-COST-PAY', v_prev_date);
+    RAISE EXCEPTION 'Expected PERIOD_LOCKED on closed-period import cost payment';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%PERIOD_LOCKED%', format('Expected PERIOD_LOCKED on cost line payment, got: %s', v_err);
+  END;
+
+  -- 8i. Block period close when Reconciliation Check has variances; allow super_admin MFA override (audited)
+  v_je_var := public.post_manual_journal_entry_server(
+    CURRENT_DATE, 'Simulated inventory GL discrepancy',
+    jsonb_build_array(
+      jsonb_build_object('accountCode', '1400', 'debitEtb', 1000, 'creditEtb', 0),
+      jsonb_build_object('accountCode', '3000', 'debitEtb', 0, 'creditEtb', 1000)
+    ),
+    'manual_journal', true
+  );
+  v_inv_val := public.get_inventory_valuation_report_server(CURRENT_DATE);
+  ASSERT (v_inv_val ->> 'has_variance')::boolean = true,
+    format('Inventory valuation report must flag GL discrepancy: %s', v_inv_val::text);
+
+  BEGIN
+    PERFORM public.close_accounting_period_server(v_yr, v_mo, 'Should block on variance', false, '');
+    RAISE EXCEPTION 'Expected RECONCILIATION_VARIANCE_BLOCKS_CLOSE';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%RECONCILIATION_VARIANCE_BLOCKS_CLOSE%',
+      format('Expected RECONCILIATION_VARIANCE_BLOCKS_CLOSE, got: %s', v_err);
+  END;
+
+  -- Accountant cannot override variance
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_acc_uid::text, 'email', 'ph5acc@beu.et', 'aal', 'aal2')::text, true);
+  BEGIN
+    PERFORM public.close_accounting_period_server(v_yr, v_mo, 'Accountant override attempt', true, 'Accountant tried override');
+    RAISE EXCEPTION 'Expected RECONCILIATION_VARIANCE_BLOCKS_CLOSE for accountant override';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%RECONCILIATION_VARIANCE_BLOCKS_CLOSE%',
+      format('Expected RECONCILIATION_VARIANCE_BLOCKS_CLOSE for accountant, got: %s', v_err);
+  END;
+
+  -- Super Admin without MFA (aal1) must be blocked
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal1')::text, true);
+  BEGIN
+    PERFORM public.close_accounting_period_server(v_yr, v_mo, 'No MFA override', true, 'Missing MFA');
+    RAISE EXCEPTION 'Expected MFA_REQUIRED on override without AAL2';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%MFA_REQUIRED%', format('Expected MFA_REQUIRED, got: %s', v_err);
+  END;
+
+  -- Super Admin WITH MFA (aal2) + override + reason succeeds and writes audit log
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal2')::text, true);
+  PERFORM public.close_accounting_period_server(v_yr, v_mo, 'Variance override close', true, 'Approved temporary GL adjustment #42');
+  SELECT count(*) INTO v_cnt FROM public.audit_log WHERE action = 'ACCOUNTING_PERIOD_CLOSE_OVERRIDE';
+  ASSERT v_cnt >= 1, 'Period close override did not write ACCOUNTING_PERIOD_CLOSE_OVERRIDE audit entry';
+
+  -- Reopen period & reverse test variance JE so Section 10 reconciliation & backup stay clean
+  PERFORM public.reopen_accounting_period_server(v_yr, v_mo, 'Reverse test GL discrepancy after override test');
+  PERFORM public.reverse_journal_entry_server((v_je_var ->> 'id')::uuid, 'Clear test discrepancy', CURRENT_DATE);
+  v_recon := public.get_accounting_reconciliation_server();
+  ASSERT (v_recon ->> 'is_reconciled')::boolean = true,
+    format('Expected clean reconciliation after reversing discrepancy JE: %s', v_recon::text);
+
+  -- --------------------------------------------------------------------------
+  -- 9. STRICT ROLE ISOLATION (SALESPERSON & WAREHOUSE_EMPLOYEE DENIED ALL FINANCE)
   -- --------------------------------------------------------------------------
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_salesperson_uid::text, 'email', 'ph5sales@beu.et', 'aal', 'aal1')::text, true);
 
@@ -605,6 +875,13 @@ BEGIN
     GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
     ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
   END;
+  BEGIN
+    PERFORM public.record_import_cost_payment_server(v_po2_freight_id, 1000, 0, 'Bank', 'Bank Transfer', 'ROLE-TEST', CURRENT_DATE);
+    RAISE EXCEPTION 'Salesperson must be denied import cost payment';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+  END;
 
   -- Warehouse employee check
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_wh_emp_uid::text, 'email', 'ph5wh@beu.et', 'aal', 'aal1')::text, true);
@@ -622,9 +899,16 @@ BEGIN
     GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
     ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
   END;
+  BEGIN
+    PERFORM public.get_inventory_valuation_report_server(CURRENT_DATE);
+    RAISE EXCEPTION 'Warehouse employee must be denied inventory valuation report';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+  END;
 
   -- --------------------------------------------------------------------------
-  -- 9. BACKUP EXPORT, DRY-RUN RESTORE, SAFE CLEANUP PROTECTION & AUDIT CHAIN
+  -- 10. BACKUP EXPORT, DRY-RUN RESTORE, SAFE CLEANUP PROTECTION & AUDIT CHAIN
   -- --------------------------------------------------------------------------
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal2')::text, true);
 

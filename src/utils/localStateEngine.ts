@@ -1348,7 +1348,7 @@ export function applyLocalCreateImportOrder(
     s.id === supplier.id
       ? {
           ...s,
-          totalPayableEtb: roundEtb(s.totalPayableEtb + order.totalLandedCostEtb),
+          totalPayableEtb: roundEtb(s.totalPayableEtb + order.subtotalEtb),
           updatedAt: now,
         }
       : s,
@@ -1573,7 +1573,7 @@ export function applyLocalRecordImportPayment(
     throw new Error('IMPORT_ORDER_NOT_FOUND');
   }
   const cleanAmount = roundEtb(amountEtb);
-  const remaining = Math.max(0, roundEtb(target.totalLandedCostEtb - target.paidAmountEtb));
+  const remaining = Math.max(0, roundEtb(target.subtotalEtb - target.paidAmountEtb));
   if (!Number.isFinite(cleanAmount) || cleanAmount <= 0 || cleanAmount > remaining + 0.01) {
     throw new Error('INVALID_PAYMENT_AMOUNT');
   }

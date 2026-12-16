@@ -245,6 +245,7 @@ export async function fetchSupabaseExpenses(): Promise<ExpenseRecord[]> {
     account: (row.account as FinancialAccount) ?? 'Bank',
     referenceCode: String(row.reference_code ?? ''),
     incurredDate: String(row.incurred_date ?? ''),
+    vatInputEtb: Number(row.vat_input_etb ?? 0),
     recordedByUid: String(row.recorded_by_uid ?? ''),
     recordedByName: String(row.recorded_by_name ?? ''),
     recordedByEmail: String(row.recorded_by_email ?? ''),
@@ -360,6 +361,7 @@ export async function recordImportPaymentSupabase(params: {
   account: FinancialAccount;
   paymentMethod?: string;
   reference?: string;
+  paymentDate?: string;
 }): Promise<void> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
@@ -369,6 +371,7 @@ export async function recordImportPaymentSupabase(params: {
     p_account: params.account,
     p_payment_method: params.paymentMethod ?? 'Bank Transfer',
     p_reference: params.reference ?? '',
+    p_payment_date: params.paymentDate || null,
   });
   if (error) throw new Error(error.message);
 }
@@ -382,6 +385,7 @@ export async function createExpenseSupabase(input: {
   referenceCode?: string;
   incurredDate: string;
   expenseAccountCode?: string;
+  vatInputEtb?: number;
 }): Promise<void> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
@@ -394,6 +398,7 @@ export async function createExpenseSupabase(input: {
     p_reference_code: input.referenceCode ?? '',
     p_incurred_date: input.incurredDate,
     p_expense_account_code: input.expenseAccountCode ?? '6000',
+    p_vat_input_etb: input.vatInputEtb ?? 0,
   });
   if (error) throw new Error(error.message);
 }
@@ -403,6 +408,7 @@ export async function updateFinancialSettingsSupabase(params: {
   periodLockBefore?: string | null;
   clearPeriodLock?: boolean;
   backupPublicKeyPem?: string | null;
+  vatInputEnabled?: boolean;
 }): Promise<FinancialSettings> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
@@ -411,11 +417,14 @@ export async function updateFinancialSettingsSupabase(params: {
     p_period_lock_before: params.periodLockBefore ?? null,
     p_clear_period_lock: Boolean(params.clearPeriodLock),
     p_backup_public_key_pem: params.backupPublicKeyPem ?? null,
+    p_vat_input_enabled:
+      typeof params.vatInputEnabled === 'boolean' ? params.vatInputEnabled : null,
   });
   if (error) throw new Error(error.message);
   const row = (data ?? {}) as Record<string, unknown>;
   return {
     vatRatePercent: Number(row.vat_rate_percent ?? 15),
+    vatInputEnabled: Boolean(row.vat_input_enabled),
     defaultCurrency: 'ETB',
     quoteExpiryHours: row.quote_expiry_hours != null ? Number(row.quote_expiry_hours) : undefined,
     maxUnapprovedDiscountPercent:

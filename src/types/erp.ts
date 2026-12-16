@@ -340,6 +340,7 @@ export interface ExpenseRecord {
   referenceCode: string;
   incurredDate: string;
   expenseAccountCode?: string;
+  vatInputEtb?: number;
   recordedByUid: string;
   recordedByName: string;
   recordedByEmail: string;
@@ -362,6 +363,7 @@ export interface LedgerEntry {
 
 export interface FinancialSettings {
   vatRatePercent: number;
+  vatInputEnabled?: boolean;
   defaultCurrency: 'ETB';
   quoteExpiryHours?: number;
   maxUnapprovedDiscountPercent?: number;
@@ -923,6 +925,7 @@ export interface PurchaseOrderCostLineInput {
   foreignAmount?: number;
   exchangeRate?: number;
   amountEtb: number;
+  vatInputEtb?: number;
 }
 
 export interface PoLandedCostReport {
@@ -945,6 +948,12 @@ export interface PoLandedCostReport {
     costType: PurchaseOrderCostType;
     description: string;
     amountEtb: number;
+    vatInputEtb: number;
+    paidAmountEtb: number;
+    paidVatInputEtb: number;
+    paidAt?: string;
+    paymentAccount?: string;
+    paymentReference?: string;
     currency: ImportCurrency;
     foreignAmount: number;
     exchangeRate: number;
@@ -969,8 +978,32 @@ export interface PoLandedCostReport {
     receiptNumber: string;
     receivedDate: string;
     subtotalLandedEtb: number;
+    merchandiseEtb: number;
+    overheadEtb: number;
     notes: string;
   }>;
+}
+
+export interface InventoryValuationRow {
+  productId: string;
+  productName: string;
+  modelNumber: string;
+  warehouseId: string;
+  warehouseCode: string;
+  warehouseName: string;
+  quantityOnHand: number;
+  weightedUnitCostEtb: number;
+  totalValueEtb: number;
+}
+
+export interface InventoryValuationReport {
+  asOfDate: string;
+  glInventoryEtb: number;
+  subledgerTotalEtb: number;
+  varianceEtb: number;
+  hasVariance: boolean;
+  totalUnits: number;
+  rows: InventoryValuationRow[];
 }
 
 export interface UnrealizedFxReport {

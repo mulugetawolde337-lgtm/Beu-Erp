@@ -88,12 +88,13 @@ test('computeRealizedFxVariance computes booked AP, cash outlay, and realized FX
   assert.equal(gain.fxGainLossEtb, 10000);
 });
 
-test('Worked Accountant Example reconciles 1 Import PO + 3 Sales + 1 Credit Note + 2 Expenses cleanly', () => {
+test('Worked Accountant Example reconciles 1 Import PO (with 2050 Accrued Import Costs) + 3 Sales + 1 Credit Note + 2 Expenses cleanly', () => {
   type JLine = { code: string; dr: number; cr: number };
   const journal: JLine[] = [
-    // 1. Import PO GRN (3,432,000 ETB)
+    // 1. Import PO GRN (3,432,000 ETB = 3,120,000 Supplier AP + 312,000 Accrued Import Costs)
     { code: '1400', dr: 3432000, cr: 0 },
-    { code: '2000', dr: 0, cr: 3432000 },
+    { code: '2000', dr: 0, cr: 3120000 },
+    { code: '2050', dr: 0, cr: 312000 },
     // 2. Sale 1: 1 Gen @ 1,400,000 + 210,000 VAT = 1,610,000 Bank; COGS 1,056,000
     { code: '1020', dr: 1610000, cr: 0 },
     { code: '4000', dr: 0, cr: 1400000 },
@@ -152,7 +153,10 @@ test('Worked Accountant Example reconciles 1 Import PO + 3 Sales + 1 Credit Note
   assert.equal(netProfit, 357000);
 
   const totalAssets = netBy('1010') + netBy('1020') + netBy('1200') + netBy('1400');
-  const totalLiabilities = -netBy('2000') + -netBy('2200');
+  const totalLiabilities = -netBy('2000') + -netBy('2050') + -netBy('2200');
+  assert.equal(-netBy('2000'), 3120000);
+  assert.equal(-netBy('2050'), 312000);
+  assert.equal(-netBy('2200'), 240000);
   assert.equal(totalAssets, 4029000);
   assert.equal(totalLiabilities, 3672000);
   assert.equal(totalAssets, totalLiabilities + netProfit);
@@ -165,6 +169,70 @@ test('Worked Accountant Example reconciles 1 Import PO + 3 Sales + 1 Credit Note
   });
 });
 
+test('Extended Phase 5 Review Scenarios: 2nd PO weighted avg, partial USD FX, unrealized FX, discounted sale & VAT rounding', () => {
+  // 1. Partial USD payment on PO1 ($10,000 @ spot 128 vs booked 120) -> AP 1,200,000, Cash 1,280,000, Realized FX Loss -80,000
+  const po1FxPay = computeRealizedFxVariance(10000, 120, 128);
+  assert.equal(po1FxPay.apSettledEtb, 1200000);
+  assert.equal(po1FxPay.cashPaidEtb, 1280000);
+  assert.equal(po1FxPay.fxGainLossEtb, -80000);
+
+  // 2. Second PO at different FX rate (130): 2 Gens @ $9,000 @ 130 (FOB 2,340,000) + 160,000 freight = 2,500,000 (1,250,000/unit)
+  const po2Alloc = allocateImportLandedCostsV2({
+    items: [
+      {
+        productId: 'gen-100kva',
+        productName: '100kVA Generator',
+        modelNumber: 'CAT-100KVA',
+        isSerialized: true,
+        quantity: 2,
+        unitForeignCost: 9000,
+        unitWeightKg: 1200,
+      },
+    ],
+    exchangeRateToEtb: 130,
+    costLines: [{ costType: 'freight', amountEtb: 160000 }],
+    allocationMethod: 'value',
+  });
+  assert.equal(po2Alloc.subtotalEtb, 2340000);
+  assert.equal(po2Alloc.totalAdditionalEtb, 160000);
+  assert.equal(po2Alloc.totalLandedCostEtb, 2500000);
+  assert.equal(po2Alloc.items[0].unitLandedCostEtb, 1250000);
+
+  // Clean post-base Gen stock: 2 units @ 1,056,000 + 2 units @ 1,250,000 => weighted avg = 1,153,000.00
+  const genWeightedAvg = Number((((2 * 1056000 + 2 * 1250000) / 4)).toFixed(2));
+  assert.equal(genWeightedAvg, 1153000);
+
+  // 3. Period-end unrealized FX @ USD = 132 strictly on supplier foreign FOB open portion (never overhead)
+  const po1OpenFx = 26000 - 10000; // $16,000
+  const po2OpenFx = 18000; // $18,000
+  const po1Booked = po1OpenFx * 120; // 1,920,000
+  const po1Spot = po1OpenFx * 132; // 2,112,000
+  const po1Unrealized = po1Booked - po1Spot; // -192,000
+  const po2Booked = po2OpenFx * 130; // 2,340,000
+  const po2Spot = po2OpenFx * 132; // 2,376,000
+  const po2Unrealized = po2Booked - po2Spot; // -36,000
+  assert.equal(po1Unrealized, -192000);
+  assert.equal(po2Unrealized, -36000);
+  assert.equal(po1Unrealized + po2Unrealized, -228000);
+
+  // 4. Discounted Sale: 1 Gen @ 1,500,000 w/ 10% discount => net 1,350,000, 15% VAT = 202,500, total = 1,552,500
+  const discGross = 1500000;
+  const discNet = Number((discGross * (1 - 10 / 100)).toFixed(2));
+  const discVat = Number((discNet * 0.15).toFixed(2));
+  const discTotal = Number((discNet + discVat).toFixed(2));
+  assert.equal(discNet, 1350000);
+  assert.equal(discVat, 202500);
+  assert.equal(discTotal, 1552500);
+
+  // 5. VAT Rounding on non-round prices: 3 units @ 1,234.57 => sub 3,703.71, VAT 555.56 (555.5565), total 4,259.27
+  const nonRoundSub = Number((3 * 1234.57).toFixed(2));
+  const nonRoundVat = Number((nonRoundSub * 0.15).toFixed(2));
+  const nonRoundTotal = Number((nonRoundSub + nonRoundVat).toFixed(2));
+  assert.equal(nonRoundSub, 3703.71);
+  assert.equal(nonRoundVat, 555.56);
+  assert.equal(nonRoundTotal, 4259.27);
+});
+
 test('Phase 5 RBAC restricts finance modules strictly to super_admin, general_manager, and accountant', () => {
   assert.equal(getPermissionsForRole(UserRole.SALESPERSON, true).canViewFinance, false);
   assert.equal(getPermissionsForRole(UserRole.WAREHOUSE_EMPLOYEE, true).canViewFinance, false);
@@ -175,13 +243,14 @@ test('Phase 5 RBAC restricts finance modules strictly to super_admin, general_ma
   assert.equal(getPermissionsForRole(UserRole.SUPER_ADMIN, true).canViewFinance, true);
 });
 
-test('EN and AM translations maintain strict 1:1 key parity after Phase 5 additions', () => {
+test('EN and AM translations maintain strict 1:1 key parity and VAT collected label', () => {
   const enKeys = Object.keys(TRANSLATIONS.en).sort();
   const amKeys = Object.keys(TRANSLATIONS.am).sort();
   assert.deepEqual(enKeys, amKeys);
+  assert.equal(TRANSLATIONS.en.pnlVatCollected, 'VAT collected');
 });
 
-test('Phase 5 migrations 013-017 enforce SET search_path = "", FORCE RLS, backup/cleanup parity & never edit 001-012', () => {
+test('Phase 5 migrations 013-018 enforce SET search_path = "", FORCE RLS, backup/cleanup parity & never edit 001-012', () => {
   const migDir = path.resolve(process.cwd(), 'supabase/migrations');
   const phase5Files = [
     '013_phase5_accounting_schema_coa_periods_fx_lc.sql',
@@ -189,6 +258,7 @@ test('Phase 5 migrations 013-017 enforce SET search_path = "", FORCE RLS, backup
     '015_phase5_fx_landed_cost_and_lc_rpcs.sql',
     '016_phase5_backup_restore_and_cleanup_updates.sql',
     '017_phase5_reconciliation_and_fx_sync.sql',
+    '018_phase5_review_accrued_import_vat_valuation_and_locks.sql',
   ];
 
   for (const file of phase5Files) {
@@ -223,5 +293,25 @@ test('Phase 5 migrations 013-017 enforce SET search_path = "", FORCE RLS, backup
     'letters_of_credit',
   ]) {
     assert.ok(sql016.includes(tbl), `016 must include ${tbl} in backup export/restore/cleanup protection`);
+  }
+
+  const sql018 = fs.readFileSync(
+    path.join(migDir, '018_phase5_review_accrued_import_vat_valuation_and_locks.sql'),
+    'utf8',
+  );
+  for (const token of [
+    'Accrued Import Costs',
+    "'2050'",
+    "'1350'",
+    'VAT Input',
+    'VAT collected',
+    'vat_input_enabled',
+    'record_import_cost_payment_server',
+    'get_inventory_valuation_report_server',
+    'RECONCILIATION_VARIANCE_BLOCKS_CLOSE',
+    'ACCOUNTING_PERIOD_CLOSE_OVERRIDE',
+    '_assert_period_open',
+  ]) {
+    assert.ok(sql018.includes(token), `018 must include ${token}`);
   }
 });

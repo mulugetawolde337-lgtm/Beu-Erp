@@ -154,6 +154,18 @@ export function mapPhase2ServerErrorKey(err: unknown): TranslationKey | null {
   if (msg.includes('LC_NUMBER_AND_BANK_REQUIRED')) {
     return 'errLcFieldsRequired';
   }
+  if (msg.includes('VAT_INPUT_DISABLED')) {
+    return 'errVatInputDisabled';
+  }
+  if (msg.includes('RECONCILIATION_VARIANCE_BLOCKS_CLOSE')) {
+    return 'errReconciliationBlocksClose';
+  }
+  if (msg.includes('COST_LINE_ALREADY_PAID')) {
+    return 'errCostLineAlreadyPaid';
+  }
+  if (msg.includes('COST_LINE_NOT_FOUND')) {
+    return 'errCostLineNotFound';
+  }
   if (msg.includes('UNAUTHORIZED')) {
     return 'errNoPermission';
   }
@@ -635,6 +647,7 @@ export async function recordSalePaymentSupabase(params: {
   account: FinancialAccount;
   paymentMethod?: string;
   reference?: string;
+  paymentDate?: string;
 }): Promise<void> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
@@ -644,6 +657,7 @@ export async function recordSalePaymentSupabase(params: {
     p_account: params.account,
     p_payment_method: params.paymentMethod ?? 'Bank Transfer',
     p_reference: params.reference ?? '',
+    p_payment_date: params.paymentDate || null,
   });
   if (error) throw new Error(error.message);
 }

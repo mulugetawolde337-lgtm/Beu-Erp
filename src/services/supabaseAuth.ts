@@ -192,7 +192,7 @@ export async function fetchSupabaseCompanyAndSettings(): Promise<{
     supabase
       .from('settings')
       .select(
-        'vat_rate_percent, quote_expiry_hours, max_unapproved_discount_percent, period_lock_before, last_backup_at, backup_public_key_pem, warranty_start_mode, warranty_replacement_mode, landed_cost_allocation_method, updated_by_uid, updated_at',
+        'vat_rate_percent, vat_input_enabled, quote_expiry_hours, max_unapproved_discount_percent, period_lock_before, last_backup_at, backup_public_key_pem, warranty_start_mode, warranty_replacement_mode, landed_cost_allocation_method, updated_by_uid, updated_at',
       )
       .limit(1)
       .maybeSingle(),
@@ -215,6 +215,7 @@ export async function fetchSupabaseCompanyAndSettings(): Promise<{
 
   const settings: FinancialSettings = {
     vatRatePercent: settingsRow ? Number(settingsRow.vat_rate_percent ?? 15) : 15,
+    vatInputEnabled: Boolean(settingsRow?.vat_input_enabled),
     defaultCurrency: 'ETB',
     quoteExpiryHours: settingsRow?.quote_expiry_hours != null ? Number(settingsRow.quote_expiry_hours) : undefined,
     maxUnapprovedDiscountPercent:

@@ -1635,7 +1635,7 @@ export async function createImportOrderAtomic(
       updatedAt: serverTimestamp(),
     });
     batch.update(doc(db, 'suppliers', supplier.id), {
-      totalPayableEtb: roundEtb(supplier.totalPayableEtb + allocated.totalLandedCostEtb),
+      totalPayableEtb: roundEtb(supplier.totalPayableEtb + allocated.subtotalEtb),
       updatedAt: serverTimestamp(),
     });
     batch.set(doc(db, 'audit_logs', makeDocId('log')), {
@@ -1805,7 +1805,7 @@ export async function recordImportPaymentAtomic(
     throw new Error('UNAUTHORIZED_ROLE');
   }
   const cleanAmount = roundEtb(amountEtb);
-  const remaining = Math.max(0, roundEtb(order.totalLandedCostEtb - order.paidAmountEtb));
+  const remaining = Math.max(0, roundEtb(order.subtotalEtb - order.paidAmountEtb));
   if (!Number.isFinite(cleanAmount) || cleanAmount <= 0 || cleanAmount > remaining + 0.01) {
     throw new Error('INVALID_PAYMENT_AMOUNT');
   }

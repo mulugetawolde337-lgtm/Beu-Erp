@@ -47,6 +47,7 @@ import {
   getSupplierStatementSupabase,
   listLettersOfCreditSupabase,
   receivePurchaseOrderPartialSupabase,
+  recordImportCostPaymentSupabase,
   recordImportPaymentFxSupabase,
   upsertLetterOfCreditSupabase,
 } from '../services/supabasePhase5';
@@ -60,6 +61,7 @@ interface ImportsSuppliersViewProps {
   permissions: RolePermissions;
   supabaseMode?: boolean;
   defaultAllocationMethod?: 'value' | 'weight';
+  vatInputEnabled?: boolean;
   lcExpiryAlerts?: LcExpiryAlertRecord[];
   onRefreshData?: () => Promise<void>;
   onCreateSupplier: (input: {
@@ -89,6 +91,7 @@ interface ImportsSuppliersViewProps {
     amountEtb: number,
     account: FinancialAccount,
     reference?: string,
+    paymentDate?: string,
   ) => Promise<void>;
 }
 
@@ -111,6 +114,7 @@ export function ImportsSuppliersView({
   permissions,
   supabaseMode = false,
   defaultAllocationMethod = 'value',
+  vatInputEnabled = false,
   lcExpiryAlerts: propLcAlerts = [],
   onRefreshData,
   onCreateSupplier,
@@ -146,8 +150,8 @@ export function ImportsSuppliersView({
   const [poCustoms, setPoCustoms] = useState('0');
   const [poOther, setPoOther] = useState('0');
   const [poCostLines, setPoCostLines] = useState<
-    Array<{ costType: PurchaseOrderCostType; description: string; amountEtb: string }>
-  >([{ costType: 'freight', description: 'Ocean Freight & Insurance', amountEtb: '0' }]);
+    Array<{ costType: PurchaseOrderCostType; description: string; amountEtb: string; vatInputEtb: string }>
+  >([{ costType: 'freight', description: 'Ocean Freight & Insurance', amountEtb: '0', vatInputEtb: '0' }]);
   const [poNotes, setPoNotes] = useState('');
   const [poLines, setPoLines] = useState<
     Array<{ productId: string; quantity: string; unitForeignCost: string }>
@@ -170,8 +174,14 @@ export function ImportsSuppliersView({
   const [payAccount, setPayAccount] = useState<FinancialAccount>('Bank');
   const [payReference, setPayReference] = useState('');
 
-  // Landed Cost Report & Supplier Statement Modals
+  // Landed Cost Report & Cost Line Payment & Supplier Statement Modals
   const [landedReport, setLandedReport] = useState<PoLandedCostReport | null>(null);
+  const [settlingCostLineId, setSettlingCostLineId] = useState<string | null>(null);
+  const [costPayAmount, setCostPayAmount] = useState('');
+  const [costPayVat, setCostPayVat] = useState('0');
+  const [costPayAccount, setCostPayAccount] = useState<FinancialAccount>('Bank');
+  const [costPayDate, setCostPayDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [costPayRef, setCostPayRef] = useState('');
   const [supplierStatement, setSupplierStatement] = useState<SupplierStatementReport | null>(null);
 
   // Letters of Credit (Strictly finance roles)
@@ -230,7 +240,7 @@ export function ImportsSuppliersView({
       importOrders.reduce((acc, o) => acc + o.totalLandedCostEtb, 0),
     );
     const totalPayablesEtb = roundEtb(
-      importOrders.reduce((acc, o) => acc + Math.max(0, o.totalLandedCostEtb - o.paidAmountEtb), 0),
+      importOrders.reduce((acc, o) => acc + Math.max(0, o.subtotalEtb - o.paidAmountEtb), 0),
     );
     return {
       activeShipments,
@@ -389,7 +399,7 @@ export function ImportsSuppliersView({
     setPoFreight('0');
     setPoCustoms('0');
     setPoOther('0');
-    setPoCostLines([{ costType: 'freight', description: 'Ocean Freight & Insurance', amountEtb: '0' }]);
+    setPoCostLines([{ costType: 'freight', description: 'Ocean Freight & Insurance', amountEtb: '0', vatInputEtb: '0' }]);
     setPoNotes('');
     setPoLines([
       {
@@ -455,6 +465,7 @@ export function ImportsSuppliersView({
             costType: c.costType,
             description: c.description.trim() || costTypeLabel(c.costType),
             amountEtb: Math.max(0, Number(c.amountEtb) || 0),
+            vatInputEtb: vatInputEnabled ? Math.max(0, Number(c.vatInputEtb) || 0) : 0,
           }))
           .filter((c) => c.amountEtb > 0);
         await createPurchaseOrderV2Supabase({
@@ -607,7 +618,7 @@ export function ImportsSuppliersView({
           setBusy(false);
           return;
         }
-        await onRecordPayment(payTarget.id, amt, payAccount, payReference);
+        await onRecordPayment(payTarget.id, amt, payAccount, payReference, payDate);
       }
       setPayTarget(null);
       setPayAmount('');
@@ -622,10 +633,37 @@ export function ImportsSuppliersView({
 
   const handleOpenLandedReport = async (poId: string) => {
     setErrorMsg(null);
+    setSettlingCostLineId(null);
     setBusy(true);
     try {
       const report = await getPoLandedCostReportSupabase(poId);
       setLandedReport(report);
+    } catch (err) {
+      setErrorMsg(formatPhase2Error(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSettleCostLine = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!landedReport || !settlingCostLineId) return;
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      await recordImportCostPaymentSupabase({
+        costLineId: settlingCostLineId,
+        amountEtb: Number(costPayAmount) || undefined,
+        vatInputEtb: vatInputEnabled ? Math.max(0, Number(costPayVat) || 0) : 0,
+        account: costPayAccount,
+        reference: costPayRef,
+        paymentDate: costPayDate,
+      });
+      const updated = await getPoLandedCostReportSupabase(landedReport.poId);
+      setLandedReport(updated);
+      setSettlingCostLineId(null);
+      setCostPayRef('');
+      if (onRefreshData) await onRefreshData();
     } catch (err) {
       setErrorMsg(formatPhase2Error(err, language));
     } finally {
@@ -930,7 +968,7 @@ export function ImportsSuppliersView({
                 </thead>
                 <tbody className="divide-y divide-neutral-100 text-xs">
                   {filteredOrders.map((o) => {
-                    const remaining = Math.max(0, roundEtb(o.totalLandedCostEtb - o.paidAmountEtb));
+                    const remaining = Math.max(0, roundEtb(o.subtotalEtb - o.paidAmountEtb));
                     const remainingForeign = Math.max(
                       0,
                       roundEtb((o.foreignTotal ?? 0) - (o.paidForeign ?? 0)),
@@ -1451,7 +1489,7 @@ export function ImportsSuppliersView({
                       onClick={() =>
                         setPoCostLines((prev) => [
                           ...prev,
-                          { costType: 'duty', description: 'Customs & Clearing Fee', amountEtb: '0' },
+                          { costType: 'duty', description: 'Customs & Clearing Fee', amountEtb: '0', vatInputEtb: '0' },
                         ])
                       }
                       className="text-xs font-semibold text-[#0B0C0E] hover:underline cursor-pointer"
@@ -1461,7 +1499,7 @@ export function ImportsSuppliersView({
                   </div>
                   {poCostLines.map((cl, idx) => (
                     <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                      <div className="sm:col-span-4">
+                      <div className="sm:col-span-3">
                         <select
                           value={cl.costType}
                           onChange={(e) =>
@@ -1480,7 +1518,7 @@ export function ImportsSuppliersView({
                           ))}
                         </select>
                       </div>
-                      <div className="sm:col-span-5">
+                      <div className={vatInputEnabled ? 'sm:col-span-4' : 'sm:col-span-6'}>
                         <input
                           type="text"
                           value={cl.description}
@@ -1512,6 +1550,26 @@ export function ImportsSuppliersView({
                           className="w-full px-2.5 py-2 text-xs font-mono border border-neutral-300 rounded-lg"
                         />
                       </div>
+                      {vatInputEnabled && (
+                        <div className="sm:col-span-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={cl.vatInputEtb}
+                            onChange={(e) =>
+                              setPoCostLines((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, vatInputEtb: e.target.value } : row,
+                                ),
+                              )
+                            }
+                            placeholder="VAT 1350"
+                            title={t(language, 'vatInputEtbLabel')}
+                            className="w-full px-2.5 py-2 text-xs font-mono border border-neutral-300 rounded-lg"
+                          />
+                        </div>
+                      )}
                       <div className="sm:col-span-1 text-right">
                         {poCostLines.length > 1 && (
                           <button
@@ -1923,19 +1981,33 @@ export function ImportsSuppliersView({
                   )}
                 </>
               ) : (
-                <div>
-                  <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
-                    {t(language, 'fieldPaymentAmountEtb')}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
-                  />
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                      {t(language, 'fieldPaymentAmountEtb')}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={payAmount}
+                      onChange={(e) => setPayAmount(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                    />
+                  </div>
+                  {supabaseMode && (
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">{t(language, 'paymentDateLabel')}</label>
+                      <input
+                        type="date"
+                        required
+                        value={payDate}
+                        onChange={(e) => setPayDate(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
               <div>
@@ -2009,11 +2081,11 @@ export function ImportsSuppliersView({
             <div className="p-6 overflow-y-auto space-y-5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-lg bg-[#F6F7F9]">
-                  <div className="text-neutral-500">Merchandise FOB</div>
+                  <div className="text-neutral-500">{t(language, 'merchandiseApLabel')}</div>
                   <div className="font-mono font-bold mt-1">{formatEtb(landedReport.subtotalEtb)}</div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#F6F7F9]">
-                  <div className="text-neutral-500">Landed Overhead</div>
+                  <div className="text-neutral-500">{t(language, 'accruedImportCostsLabel')}</div>
                   <div className="font-mono font-bold mt-1">{formatEtb(landedReport.overheadEtb)}</div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#F6F7F9]">
@@ -2023,7 +2095,7 @@ export function ImportsSuppliersView({
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#0B0C0E] text-white">
-                  <div className="text-neutral-300">Paid</div>
+                  <div className="text-neutral-300">Paid Supplier AP</div>
                   <div className="font-mono font-bold text-[#FACC15] mt-1">
                     {formatEtb(landedReport.paidAmountEtb)}
                   </div>
@@ -2038,18 +2110,137 @@ export function ImportsSuppliersView({
                       <th className="py-2 px-3">Type</th>
                       <th className="py-2 px-3">{t(language, 'colReason')}</th>
                       <th className="py-2 px-3 text-right">{t(language, 'colTotalEtb')}</th>
+                      <th className="py-2 px-3 text-right">VAT 1350</th>
+                      <th className="py-2 px-3">{t(language, 'colStatus')}</th>
+                      {permissions.canRecordPayments && permissions.canViewFinance && (
+                        <th className="py-2 px-3 text-right">{t(language, 'colActions')}</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
-                    {landedReport.costLines.map((cl) => (
-                      <tr key={cl.id}>
-                        <td className="py-2 px-3 font-semibold">{costTypeLabel(cl.costType)}</td>
-                        <td className="py-2 px-3">{cl.description}</td>
-                        <td className="py-2 px-3 text-right font-mono">{formatEtb(cl.amountEtb)}</td>
-                      </tr>
-                    ))}
+                    {landedReport.costLines.map((cl) => {
+                      const isSettled = cl.paidAmountEtb >= cl.amountEtb - 0.01;
+                      return (
+                        <tr key={cl.id}>
+                          <td className="py-2 px-3 font-semibold">{costTypeLabel(cl.costType)}</td>
+                          <td className="py-2 px-3">{cl.description}</td>
+                          <td className="py-2 px-3 text-right font-mono">{formatEtb(cl.amountEtb)}</td>
+                          <td className="py-2 px-3 text-right font-mono text-neutral-600">
+                            {cl.vatInputEtb > 0 ? formatEtb(cl.vatInputEtb) : '—'}
+                          </td>
+                          <td className="py-2 px-3">
+                            {isSettled ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{t(language, 'costLineSettledLabel')}</span>
+                              </span>
+                            ) : (
+                              <span className="text-amber-700 font-semibold">Unpaid (2050)</span>
+                            )}
+                          </td>
+                          {permissions.canRecordPayments && permissions.canViewFinance && (
+                            <td className="py-2 px-3 text-right">
+                              {!isSettled && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSettlingCostLineId(cl.id);
+                                    setCostPayAmount(String(cl.amountEtb));
+                                    setCostPayVat(String(cl.vatInputEtb || 0));
+                                    setCostPayAccount('Bank');
+                                    setCostPayDate(new Date().toISOString().slice(0, 10));
+                                    setCostPayRef(`${landedReport.poNumber}-${cl.costType.toUpperCase()}`);
+                                  }}
+                                  className="px-2.5 py-1 rounded border border-neutral-300 text-[11px] font-semibold hover:bg-neutral-100 cursor-pointer"
+                                >
+                                  {t(language, 'payCostLineBtn')}
+                                </button>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
+                {settlingCostLineId && (
+                  <form
+                    onSubmit={handleSettleCostLine}
+                    className="mt-3 p-3 rounded-lg bg-[#F6F7F9] border border-neutral-200 grid grid-cols-1 sm:grid-cols-6 gap-2 items-end"
+                  >
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">{t(language, 'colTotalEtb')}</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={costPayAmount}
+                        onChange={(e) => setCostPayAmount(e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-mono border border-neutral-300 rounded bg-white"
+                      />
+                    </div>
+                    {vatInputEnabled && (
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">VAT 1350</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={costPayVat}
+                          onChange={(e) => setCostPayVat(e.target.value)}
+                          className="w-full px-2 py-1.5 text-xs font-mono border border-neutral-300 rounded bg-white"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">{t(language, 'fieldAccountLabel')}</label>
+                      <select
+                        value={costPayAccount}
+                        onChange={(e) => setCostPayAccount(e.target.value as FinancialAccount)}
+                        className="w-full px-2 py-1.5 text-xs border border-neutral-300 rounded bg-white"
+                      >
+                        <option value="Bank">{t(language, 'accountBank')}</option>
+                        <option value="Cash">{t(language, 'accountCash')}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">{t(language, 'paymentDateLabel')}</label>
+                      <input
+                        type="date"
+                        required
+                        value={costPayDate}
+                        onChange={(e) => setCostPayDate(e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs font-mono border border-neutral-300 rounded bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">{t(language, 'fieldRefCode')}</label>
+                      <input
+                        type="text"
+                        value={costPayRef}
+                        onChange={(e) => setCostPayRef(e.target.value)}
+                        className="w-full px-2 py-1.5 text-xs border border-neutral-300 rounded bg-white"
+                      />
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-3 py-1.5 rounded bg-[#0B0C0E] text-[#FACC15] text-xs font-bold cursor-pointer"
+                      >
+                        {t(language, 'payCostLineBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettlingCostLineId(null)}
+                        className="px-2 py-1.5 rounded border border-neutral-300 text-xs cursor-pointer"
+                      >
+                        {t(language, 'cancel')}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
 
               <div>

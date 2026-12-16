@@ -213,9 +213,11 @@ import {
   recordServiceSupabase,
 } from './services/supabasePhase4';
 import {
+  getArApAgingReportSupabase,
   getCashBankJournalReportSupabase,
   getLcExpiryAlertsSupabase,
   getProfitAndLossReportSupabase,
+  getTrialBalanceReportSupabase,
 } from './services/supabasePhase5';
 import { getSupabaseClient, isSupabaseConfigured } from './lib/supabase';
 import { roleRequiresMfa } from './utils/roleMapping';
@@ -498,12 +500,18 @@ function AppContent() {
       }
 
       if (perms.canViewFinance) {
-        const [pnlReport, cbReport, lcAlerts] = await Promise.all([
+        const [pnlReport, cbReport, agingReport, tbReport, lcAlerts] = await Promise.all([
           getProfitAndLossReportSupabase().catch(() => null),
           getCashBankJournalReportSupabase().catch(() => null),
+          getArApAgingReportSupabase().catch(() => null),
+          getTrialBalanceReportSupabase().catch(() => null),
           getLcExpiryAlertsSupabase(30).catch(() => []),
         ]);
-        if (pnlReport || cbReport) {
+        const vat2200Row = tbReport?.accounts.find((a) => a.accountCode === '2200');
+        const taxCollectedFromTb = vat2200Row
+          ? Math.max(0, vat2200Row.netCreditEtb - vat2200Row.netDebitEtb)
+          : undefined;
+        if (pnlReport || cbReport || agingReport || tbReport) {
           setJournalSummaryOverride({
             ...(pnlReport
               ? {
@@ -520,6 +528,15 @@ function AppContent() {
                   cashBalanceEtb: cbReport.cashBalanceEtb,
                   bankBalanceEtb: cbReport.bankBalanceEtb,
                 }
+              : {}),
+            ...(agingReport
+              ? {
+                  accountsReceivableEtb: agingReport.arTotals.totalDueEtb,
+                  accountsPayableEtb: agingReport.apTotals.totalDueEtb,
+                }
+              : {}),
+            ...(taxCollectedFromTb !== undefined
+              ? { taxCollectedEtb: taxCollectedFromTb }
               : {}),
           });
         } else {
@@ -1956,6 +1973,7 @@ function AppContent() {
     amountEtb: number,
     account: FinancialAccount,
     reference?: string,
+    paymentDate?: string,
   ) => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
@@ -1970,6 +1988,7 @@ function AppContent() {
         amountEtb,
         account,
         reference,
+        paymentDate,
       });
       await refreshSupabaseData(userProfile);
       return;
@@ -2339,6 +2358,7 @@ function AppContent() {
     amountEtb: number,
     account: FinancialAccount,
     reference?: string,
+    paymentDate?: string,
   ) => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
@@ -2353,6 +2373,7 @@ function AppContent() {
         amountEtb,
         account,
         reference,
+        paymentDate,
       });
       await refreshSupabaseData(userProfile);
       return;
@@ -2374,6 +2395,7 @@ function AppContent() {
     referenceCode?: string;
     incurredDate: string;
     expenseAccountCode?: string;
+    vatInputEtb?: number;
   }) => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
@@ -2393,6 +2415,7 @@ function AppContent() {
     vatRatePercent: number,
     periodLockBefore?: string | null,
     clearPeriodLock?: boolean,
+    vatInputEnabled?: boolean,
   ) => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
@@ -2406,6 +2429,7 @@ function AppContent() {
         vatRatePercent,
         periodLockBefore,
         clearPeriodLock,
+        vatInputEnabled,
       });
       setFinancialSettings(updated);
       await refreshSupabaseData(userProfile);
@@ -2784,6 +2808,7 @@ function AppContent() {
                   products={products}
                   movements={movements}
                   permissions={permissions}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
                   isLocalMode={isLocalMode}
                   onExportLocalBackup={handleExportLocalBackup}
                   onImportLocalBackup={handleImportLocalBackup}
@@ -2819,6 +2844,7 @@ function AppContent() {
                   permissions={permissions}
                   supabaseMode={supabaseEnabled && !isLocalMode}
                   defaultAllocationMethod={financialSettings.landedCostAllocationMethod ?? 'value'}
+                  vatInputEnabled={Boolean(financialSettings.vatInputEnabled)}
                   lcExpiryAlerts={lcExpiryAlerts}
                   onRefreshData={() => refreshSupabaseData(userProfile)}
                   onCreateSupplier={handleCreateSupplier}

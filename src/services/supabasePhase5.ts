@@ -12,6 +12,7 @@ import {
   FinancialAccount,
   ImportCurrency,
   ImportOrderStatus,
+  InventoryValuationReport,
   JournalEntryRecord,
   LcExpiryAlertRecord,
   LetterOfCreditRecord,
@@ -113,6 +114,8 @@ export async function closeAccountingPeriodSupabase(params: {
   year: number;
   month: number;
   notes?: string;
+  overrideReconciliation?: boolean;
+  overrideReason?: string;
 }): Promise<void> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
@@ -120,6 +123,8 @@ export async function closeAccountingPeriodSupabase(params: {
     p_year: params.year,
     p_month: params.month,
     p_notes: params.notes ?? '',
+    p_override_reconciliation: Boolean(params.overrideReconciliation),
+    p_override_reason: params.overrideReason ?? '',
   });
   if (error) throw new Error(error.message);
 }
@@ -639,6 +644,12 @@ export async function getPoLandedCostReportSupabase(poId: string): Promise<PoLan
         costType: (row.cost_type as PurchaseOrderCostType) ?? 'other',
         description: String(row.description ?? ''),
         amountEtb: Number(row.amount_etb ?? 0),
+        vatInputEtb: Number(row.vat_input_etb ?? 0),
+        paidAmountEtb: Number(row.paid_amount_etb ?? 0),
+        paidVatInputEtb: Number(row.paid_vat_input_etb ?? 0),
+        paidAt: row.paid_at ? String(row.paid_at) : undefined,
+        paymentAccount: row.payment_account ? String(row.payment_account) : undefined,
+        paymentReference: row.payment_reference ? String(row.payment_reference) : undefined,
         currency: (row.currency as ImportCurrency) ?? 'ETB',
         foreignAmount: Number(row.foreign_amount ?? 0),
         exchangeRate: Number(row.exchange_rate ?? 1),
@@ -669,7 +680,82 @@ export async function getPoLandedCostReportSupabase(poId: string): Promise<PoLan
         receiptNumber: String(row.receipt_number ?? ''),
         receivedDate: String(row.received_date ?? ''),
         subtotalLandedEtb: Number(row.subtotal_landed_etb ?? 0),
+        merchandiseEtb: Number(row.merchandise_etb ?? 0),
+        overheadEtb: Number(row.overhead_etb ?? 0),
         notes: String(row.notes ?? ''),
+      };
+    }),
+  };
+}
+
+export async function recordImportCostPaymentSupabase(params: {
+  costLineId: string;
+  amountEtb?: number;
+  vatInputEtb?: number;
+  account: FinancialAccount;
+  paymentMethod?: string;
+  reference?: string;
+  paymentDate?: string;
+}): Promise<{
+  costLineId: string;
+  purchaseOrderId: string;
+  paidAmountEtb: number;
+  paidVatInputEtb: number;
+  cashOutflowEtb: number;
+  journalEntryNumber: string;
+}> {
+  assertOnlineForServerConfirmation();
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc('record_import_cost_payment_server', {
+    p_cost_line_id: params.costLineId,
+    p_amount_etb: params.amountEtb ?? null,
+    p_vat_input_etb: params.vatInputEtb ?? null,
+    p_account: params.account,
+    p_payment_method: params.paymentMethod ?? 'Bank Transfer',
+    p_reference: params.reference ?? '',
+    p_payment_date: params.paymentDate || null,
+  });
+  if (error) throw new Error(error.message);
+  const res = (data ?? {}) as Record<string, unknown>;
+  return {
+    costLineId: String(res.cost_line_id ?? ''),
+    purchaseOrderId: String(res.purchase_order_id ?? ''),
+    paidAmountEtb: Number(res.paid_amount_etb ?? 0),
+    paidVatInputEtb: Number(res.paid_vat_input_etb ?? 0),
+    cashOutflowEtb: Number(res.cash_outflow_etb ?? 0),
+    journalEntryNumber: String(res.journal_entry_number ?? ''),
+  };
+}
+
+export async function getInventoryValuationReportSupabase(
+  asOfDate?: string | null,
+): Promise<InventoryValuationReport> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc('get_inventory_valuation_report_server', {
+    p_as_of_date: asOfDate || null,
+  });
+  if (error) throw new Error(error.message);
+  const r = (data ?? {}) as Record<string, unknown>;
+  const rawRows = Array.isArray(r.rows) ? r.rows : [];
+  return {
+    asOfDate: String(r.as_of_date ?? ''),
+    glInventoryEtb: Number(r.gl_inventory_etb ?? 0),
+    subledgerTotalEtb: Number(r.subledger_total_etb ?? 0),
+    varianceEtb: Number(r.variance_etb ?? 0),
+    hasVariance: Boolean(r.has_variance),
+    totalUnits: Number(r.total_units ?? 0),
+    rows: rawRows.map((item) => {
+      const row = (item ?? {}) as Record<string, unknown>;
+      return {
+        productId: String(row.product_id ?? ''),
+        productName: String(row.product_name ?? ''),
+        modelNumber: String(row.model_number ?? ''),
+        warehouseId: String(row.warehouse_id ?? ''),
+        warehouseCode: String(row.warehouse_code ?? ''),
+        warehouseName: String(row.warehouse_name ?? ''),
+        quantityOnHand: Number(row.quantity_on_hand ?? 0),
+        weightedUnitCostEtb: Number(row.weighted_unit_cost_etb ?? 0),
+        totalValueEtb: Number(row.total_value_etb ?? 0),
       };
     }),
   };

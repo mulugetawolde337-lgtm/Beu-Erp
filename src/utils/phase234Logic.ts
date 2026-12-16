@@ -22,6 +22,7 @@ export function createDefaultFinancialSettings(
 ): FinancialSettings {
   return {
     vatRatePercent: 15,
+    vatInputEnabled: false,
     defaultCurrency: 'ETB',
     updatedAt: now,
   };
@@ -396,7 +397,7 @@ export function computeFinancialSummary(params: {
 
   const accountsPayableEtb = roundEtb(
     params.importOrders.reduce(
-      (sum, po) => sum + Math.max(0, (po.totalLandedCostEtb || 0) - (po.paidAmountEtb || 0)),
+      (sum, po) => sum + Math.max(0, (po.subtotalEtb || 0) - (po.paidAmountEtb || 0)),
       0,
     ),
   );

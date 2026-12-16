@@ -34,6 +34,7 @@ import {
   FinancialSettings,
   ImportCurrency,
   ImportOrder,
+  InventoryValuationReport,
   JournalEntryRecord,
   Language,
   LedgerEntry,
@@ -57,6 +58,7 @@ import {
   getBalanceSheetReportSupabase,
   getCashBankJournalReportSupabase,
   getCustomerStatementSupabase,
+  getInventoryValuationReportSupabase,
   getProfitAndLossReportSupabase,
   getSupplierStatementSupabase,
   getTrialBalanceReportSupabase,
@@ -92,11 +94,13 @@ interface FinanceAccountingViewProps {
     referenceCode?: string;
     incurredDate: string;
     expenseAccountCode?: string;
+    vatInputEtb?: number;
   }) => Promise<void>;
   onUpdateFinancialSettings: (
     vatRatePercent: number,
     periodLockBefore?: string | null,
     clearPeriodLock?: boolean,
+    vatInputEnabled?: boolean,
   ) => Promise<void>;
   onRefreshData?: () => Promise<void>;
 }
@@ -162,7 +166,7 @@ export function FinanceAccountingView({
     | 'expenses'
     | 'settings'
   >('statements');
-  const [statementView, setStatementView] = useState<'pnl' | 'balance' | 'trial' | 'cashbank'>('pnl');
+  const [statementView, setStatementView] = useState<'pnl' | 'balance' | 'trial' | 'cashbank' | 'valuation'>('pnl');
   const [accountFilter, setAccountFilter] = useState<'all' | FinancialAccount>('all');
   const [busy, setBusy] = useState(false);
   const [loadingReports, setLoadingReports] = useState(false);
@@ -183,6 +187,7 @@ export function FinanceAccountingView({
   const [balanceSheet, setBalanceSheet] = useState<BalanceSheetReport | null>(null);
   const [trialBalance, setTrialBalance] = useState<TrialBalanceReport | null>(null);
   const [cashBankReport, setCashBankReport] = useState<CashBankJournalReport | null>(null);
+  const [inventoryValuation, setInventoryValuation] = useState<InventoryValuationReport | null>(null);
   const [reconciliation, setReconciliation] = useState<AccountingReconciliationReport | null>(null);
   const [arApAging, setArApAging] = useState<ArApAgingReport | null>(null);
   const [unrealizedFx, setUnrealizedFx] = useState<UnrealizedFxReport | null>(null);
@@ -202,6 +207,7 @@ export function FinanceAccountingView({
   const [expCategory, setExpCategory] = useState<ExpenseCategory>('Warehouse Rent');
   const [expDesc, setExpDesc] = useState('');
   const [expAmount, setExpAmount] = useState('');
+  const [expVatInput, setExpVatInput] = useState('0');
   const [expMethod, setExpMethod] = useState<PaymentMethod>('Bank Transfer');
   const [expAccount, setExpAccount] = useState<FinancialAccount>('Bank');
   const [expAccountCode, setExpAccountCode] = useState('6000');
@@ -237,11 +243,16 @@ export function FinanceAccountingView({
   const [closeYear, setCloseYear] = useState(() => String(new Date().getFullYear()));
   const [closeMonth, setCloseMonth] = useState(() => String(new Date().getMonth() + 1));
   const [closeNotes, setCloseNotes] = useState('');
+  const [closeOverride, setCloseOverride] = useState(false);
+  const [closeOverrideReason, setCloseOverrideReason] = useState('');
   const [reopenTarget, setReopenTarget] = useState<AccountingPeriodRecord | null>(null);
   const [reopenReason, setReopenReason] = useState('');
 
   // Settings Form
   const [vatInput, setVatInput] = useState(String(financialSettings.vatRatePercent));
+  const [vatInputEnabledState, setVatInputEnabledState] = useState(
+    Boolean(financialSettings.vatInputEnabled),
+  );
   const [periodLockInput, setPeriodLockInput] = useState(financialSettings.periodLockBefore ?? '');
   const [allocationMethodInput, setAllocationMethodInput] = useState<'value' | 'weight'>(
     financialSettings.landedCostAllocationMethod ?? 'value',
@@ -249,6 +260,7 @@ export function FinanceAccountingView({
 
   useEffect(() => {
     setVatInput(String(financialSettings.vatRatePercent));
+    setVatInputEnabledState(Boolean(financialSettings.vatInputEnabled));
     setPeriodLockInput(financialSettings.periodLockBefore ?? '');
     setAllocationMethodInput(financialSettings.landedCostAllocationMethod ?? 'value');
   }, [financialSettings]);
@@ -259,7 +271,7 @@ export function FinanceAccountingView({
     try {
       const cleanStart = startDate.trim() || null;
       const cleanEnd = endDate.trim() || undefined;
-      const [coa, journals, periods, pnl, bs, tb, cb, recon, aging, fx] = await Promise.all([
+      const [coa, journals, periods, pnl, bs, tb, cb, valRpt, recon, aging, fx] = await Promise.all([
         listCoaAccountsSupabase(),
         listJournalEntriesSupabase({
           startDate: cleanStart,
@@ -273,6 +285,7 @@ export function FinanceAccountingView({
         getBalanceSheetReportSupabase(cleanEnd),
         getTrialBalanceReportSupabase({ asOfDate: cleanEnd, startDate: cleanStart }),
         getCashBankJournalReportSupabase({ startDate: cleanStart, endDate: cleanEnd }),
+        getInventoryValuationReportSupabase(cleanEnd),
         getAccountingReconciliationSupabase(),
         getArApAgingReportSupabase(cleanEnd),
         getUnrealizedFxReportSupabase(spotRates),
@@ -284,6 +297,7 @@ export function FinanceAccountingView({
       setBalanceSheet(bs);
       setTrialBalance(tb);
       setCashBankReport(cb);
+      setInventoryValuation(valRpt);
       setReconciliation(recon);
       setArApAging(aging);
       setUnrealizedFx(fx);
@@ -429,6 +443,7 @@ export function FinanceAccountingView({
     e.preventDefault();
     setErrorMsg(null);
     const amt = Number(expAmount);
+    const vatIn = financialSettings.vatInputEnabled ? Math.max(0, Number(expVatInput) || 0) : 0;
     if (!expDesc.trim() || !Number.isFinite(amt) || amt <= 0) {
       setErrorMsg(t(language, 'errRequiredFields'));
       return;
@@ -444,9 +459,11 @@ export function FinanceAccountingView({
         referenceCode: expRef,
         incurredDate: expDate,
         expenseAccountCode: expAccountCode,
+        vatInputEtb: vatIn,
       });
       setExpDesc('');
       setExpAmount('');
+      setExpVatInput('0');
       setExpRef('');
       setExpenseModalOpen(false);
       await loadAccountingData();
@@ -585,8 +602,12 @@ export function FinanceAccountingView({
         year: Math.trunc(Number(closeYear)),
         month: Math.trunc(Number(closeMonth)),
         notes: closeNotes.trim(),
+        overrideReconciliation: closeOverride,
+        overrideReason: closeOverrideReason.trim(),
       });
       setCloseNotes('');
+      setCloseOverride(false);
+      setCloseOverrideReason('');
       await Promise.all([loadAccountingData(), onRefreshData ? onRefreshData() : Promise.resolve()]);
     } catch (err) {
       setErrorMsg(formatPhase2Error(err, language));
@@ -666,6 +687,7 @@ export function FinanceAccountingView({
         Number(vatInput) || 0,
         periodLockInput.trim() || null,
         !periodLockInput.trim(),
+        vatInputEnabledState,
       );
       if (supabaseMode) {
         await updateLandedCostAllocationSettingSupabase(allocationMethodInput);
@@ -907,6 +929,7 @@ export function FinanceAccountingView({
                     ['balance', t(language, 'balanceSheetLabel')],
                     ['trial', t(language, 'trialBalanceLabel')],
                     ['cashbank', t(language, 'cashBankReportLabel')],
+                    ['valuation', t(language, 'inventoryValuationLabel')],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -1234,6 +1257,157 @@ export function FinanceAccountingView({
                   </div>
                 </div>
               )}
+
+              {statementView === 'valuation' && inventoryValuation && (
+                <div className="space-y-4">
+                  <div
+                    className={`rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+                      inventoryValuation.hasVariance
+                        ? 'bg-red-50 border-red-300 text-red-900'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold">
+                      {inventoryValuation.hasVariance ? (
+                        <AlertTriangle className="w-4 h-4 text-red-700" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                      )}
+                      <span>
+                        {t(language, 'inventoryValuationLabel')} ({inventoryValuation.asOfDate}) ·{' '}
+                        {inventoryValuation.hasVariance
+                          ? t(language, 'varianceDetectedBadge')
+                          : t(language, 'reconciledBadge')}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const csvRows = [
+                          [
+                            csvCell('Product'),
+                            csvCell('Model'),
+                            csvCell('Warehouse'),
+                            csvCell('Qty On Hand'),
+                            csvCell('Weighted Cost (ETB)'),
+                            csvCell('Total Value (ETB)'),
+                          ].join(','),
+                          ...inventoryValuation.rows.map((r) =>
+                            [
+                              csvCell(r.productName),
+                              csvCell(r.modelNumber),
+                              csvCell(r.warehouseName),
+                              csvCell(r.quantityOnHand),
+                              csvCell(r.weightedUnitCostEtb),
+                              csvCell(r.totalValueEtb),
+                            ].join(','),
+                          ),
+                          [
+                            csvCell('SUBLEDGER TOTAL'),
+                            csvCell(''),
+                            csvCell(''),
+                            csvCell(inventoryValuation.totalUnits),
+                            csvCell(''),
+                            csvCell(inventoryValuation.subledgerTotalEtb),
+                          ].join(','),
+                          [
+                            csvCell('GL INVENTORY (1400)'),
+                            csvCell(''),
+                            csvCell(''),
+                            csvCell(''),
+                            csvCell(''),
+                            csvCell(inventoryValuation.glInventoryEtb),
+                          ].join(','),
+                          [
+                            csvCell('VARIANCE'),
+                            csvCell(''),
+                            csvCell(''),
+                            csvCell(''),
+                            csvCell(''),
+                            csvCell(inventoryValuation.varianceEtb),
+                          ].join(','),
+                        ].join('\n');
+                        triggerCsvDownload('beu_erp_inventory_valuation_gl1400.csv', csvRows);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-neutral-300 text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{t(language, 'exportProductsCsv')}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-white border border-neutral-200 rounded-xl p-4">
+                      <p className="text-xs text-neutral-500">{t(language, 'glInventory1400Label')}</p>
+                      <p className="font-mono text-lg font-bold text-[#0B0C0E] mt-1 tabular-nums">
+                        {formatEtb(inventoryValuation.glInventoryEtb)}
+                      </p>
+                    </div>
+                    <div className="bg-white border border-neutral-200 rounded-xl p-4">
+                      <p className="text-xs text-neutral-500">{t(language, 'subledgerValuationLabel')}</p>
+                      <p className="font-mono text-lg font-bold text-[#0B0C0E] mt-1 tabular-nums">
+                        {formatEtb(inventoryValuation.subledgerTotalEtb)}
+                      </p>
+                    </div>
+                    <div className="bg-white border border-neutral-200 rounded-xl p-4">
+                      <p className="text-xs text-neutral-500">{t(language, 'varianceLabel')}</p>
+                      <p
+                        className={`font-mono text-lg font-bold mt-1 tabular-nums ${
+                          inventoryValuation.hasVariance ? 'text-red-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {formatEtb(inventoryValuation.varianceEtb)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-neutral-200 bg-[#F9FAFB] text-[11px] font-semibold text-neutral-500">
+                            <th className="py-3 px-4">{t(language, 'colProduct')}</th>
+                            <th className="py-3 px-4">{t(language, 'colWarehouse')}</th>
+                            <th className="py-3 px-4 text-right">{t(language, 'colOnHand')}</th>
+                            <th className="py-3 px-4 text-right">{t(language, 'weightedCostLabel')}</th>
+                            <th className="py-3 px-4 text-right">{t(language, 'colTotalEtb')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-neutral-100 text-xs">
+                          {inventoryValuation.rows.map((row) => (
+                            <tr key={`${row.productId}-${row.warehouseId}`} className="hover:bg-neutral-50">
+                              <td className="py-2.5 px-4">
+                                <div className="font-semibold text-[#0B0C0E]">{row.productName}</div>
+                                <div className="font-mono text-[11px] text-neutral-500">{row.modelNumber}</div>
+                              </td>
+                              <td className="py-2.5 px-4 text-neutral-700">{row.warehouseName}</td>
+                              <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                                {formatInteger(row.quantityOnHand)}
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                                {formatEtb(row.weightedUnitCostEtb)}
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums">
+                                {formatEtb(row.totalValueEtb)}
+                              </td>
+                            </tr>
+                          ))}
+                          <tr className="bg-[#0B0C0E] text-white font-bold">
+                            <td colSpan={2} className="py-3 px-4">TOTALS</td>
+                            <td className="py-3 px-4 text-right font-mono text-[#FACC15] tabular-nums">
+                              {formatInteger(inventoryValuation.totalUnits)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-neutral-400">—</td>
+                            <td className="py-3 px-4 text-right font-mono text-[#FACC15] tabular-nums">
+                              {formatEtb(inventoryValuation.subledgerTotalEtb)}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             /* Offline / Local Mode Fallback */
@@ -1545,56 +1719,98 @@ export function FinanceAccountingView({
           {permissions.canManageExpenses && (
             <form
               onSubmit={handleClosePeriodSubmit}
-              className="bg-white border border-neutral-200 rounded-xl p-5 flex flex-wrap items-end gap-3"
+              className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4"
             >
-              <div>
-                <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
-                  {t(language, 'periodYearLabel')}
-                </label>
-                <input
-                  type="number"
-                  min="2000"
-                  max="2100"
-                  required
-                  value={closeYear}
-                  onChange={(e) => setCloseYear(e.target.value)}
-                  className="w-24 px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
-                />
+              {reconciliation && !reconciliation.isReconciled && (
+                <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900 space-y-2">
+                  <div className="flex items-center gap-2 font-bold">
+                    <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
+                    <span>{t(language, 'periodCloseVarianceWarning')}</span>
+                  </div>
+                  {isSuperAdmin && (
+                    <div className="space-y-2 pt-1">
+                      <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={closeOverride}
+                          onChange={(e) => setCloseOverride(e.target.checked)}
+                          className="w-4 h-4 accent-red-700"
+                        />
+                        <span>{t(language, 'periodCloseOverrideCheck')}</span>
+                      </label>
+                      {closeOverride && (
+                        <div>
+                          <label className="block text-[11px] font-semibold mb-1">
+                            {t(language, 'periodCloseOverrideReasonLabel')}
+                          </label>
+                          <input
+                            type="text"
+                            required={closeOverride}
+                            value={closeOverrideReason}
+                            onChange={(e) => setCloseOverrideReason(e.target.value)}
+                            placeholder="Audited super_admin override justification..."
+                            className="w-full px-3 py-2 text-xs bg-white border border-red-300 rounded-lg"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                    {t(language, 'periodYearLabel')}
+                  </label>
+                  <input
+                    type="number"
+                    min="2000"
+                    max="2100"
+                    required
+                    value={closeYear}
+                    onChange={(e) => setCloseYear(e.target.value)}
+                    className="w-24 px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                    {t(language, 'periodMonthLabel')}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="12"
+                    required
+                    value={closeMonth}
+                    onChange={(e) => setCloseMonth(e.target.value)}
+                    className="w-20 px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                  />
+                </div>
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                    {t(language, 'colReason')}
+                  </label>
+                  <input
+                    type="text"
+                    value={closeNotes}
+                    onChange={(e) => setCloseNotes(e.target.value)}
+                    placeholder="Month-end close verified"
+                    className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={
+                    busy ||
+                    (Boolean(reconciliation && !reconciliation.isReconciled) &&
+                      (!isSuperAdmin || !closeOverride || closeOverrideReason.trim().length < 3))
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#0B0C0E] text-[#FACC15] text-xs font-bold hover:bg-neutral-800 disabled:opacity-50 cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{t(language, 'closePeriodBtn')}</span>
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
-                  {t(language, 'periodMonthLabel')}
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="12"
-                  required
-                  value={closeMonth}
-                  onChange={(e) => setCloseMonth(e.target.value)}
-                  className="w-20 px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
-                />
-              </div>
-              <div className="flex-1 min-w-[200px]">
-                <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
-                  {t(language, 'colReason')}
-                </label>
-                <input
-                  type="text"
-                  value={closeNotes}
-                  onChange={(e) => setCloseNotes(e.target.value)}
-                  placeholder="Month-end close verified"
-                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#0B0C0E] text-[#FACC15] text-xs font-bold hover:bg-neutral-800 cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>{t(language, 'closePeriodBtn')}</span>
-              </button>
             </form>
           )}
 
@@ -2011,7 +2227,12 @@ export function FinanceAccountingView({
                       </td>
                       <td className="py-3 px-4 text-neutral-600">{exp.recordedByName}</td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-red-700 tabular-nums whitespace-nowrap">
-                        {formatEtb(exp.amountEtb)}
+                        <div>{formatEtb(exp.amountEtb)}</div>
+                        {(exp.vatInputEtb ?? 0) > 0 && (
+                          <div className="text-[10px] font-normal text-neutral-500">
+                            + VAT Input (1350): {formatEtb(exp.vatInputEtb ?? 0)}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -2091,6 +2312,21 @@ export function FinanceAccountingView({
                 </select>
               </div>
             )}
+            {supabaseMode && (
+              <div className="p-3.5 rounded-lg bg-[#F6F7F9] border border-neutral-200 space-y-1.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#0B0C0E] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={vatInputEnabledState}
+                    onChange={(e) => setVatInputEnabledState(e.target.checked)}
+                    disabled={!permissions.canManageExpenses}
+                    className="w-4 h-4 accent-[#0B0C0E]"
+                  />
+                  <span>{t(language, 'vatInputEnabledLabel')}</span>
+                </label>
+                <p className="text-[11px] text-neutral-600 pl-6">{t(language, 'vatInputEnabledHint')}</p>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
                 {t(language, 'defaultCurrencyLabel')}
@@ -2160,6 +2396,21 @@ export function FinanceAccountingView({
                     className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
                   />
                 </div>
+                {supabaseMode && financialSettings.vatInputEnabled && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                      {t(language, 'vatInputEtbLabel')}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={expVatInput}
+                      onChange={(e) => setExpVatInput(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                    />
+                  </div>
+                )}
                 {supabaseMode && activeExpenseAccounts.length > 0 && (
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">

@@ -155,9 +155,9 @@ test('Phase 2-4 full lifecycle: import receipt, serial-locked sale with seller a
   });
   const po = (ws.importOrders ?? [])[0];
   assert.equal(po.status, 'Ordered');
-  // 2 * 4000 * 120 = 960,000 + 60,000 = 1,020,000 -> 510,000 landed per unit
+  // 2 * 4000 * 120 = 960,000 merchandise FOB (+ 60,000 overhead = 1,020,000 landed -> 510,000 landed per unit)
   assert.equal(po.totalLandedCostEtb, 1020000);
-  assert.equal((ws.suppliers ?? [])[0].totalPayableEtb, 1020000);
+  assert.equal((ws.suppliers ?? [])[0].totalPayableEtb, 960000);
 
   ws = applyLocalAdvanceImportStatus(ws, admin, po.id, 'Customs Clearance');
   assert.equal((ws.importOrders ?? [])[0].status, 'Customs Clearance');
@@ -174,7 +174,7 @@ test('Phase 2-4 full lifecycle: import receipt, serial-locked sale with seller a
   // Accountant pays 400,000 ETB toward import PO
   ws = applyLocalRecordImportPayment(ws, accountant, po.id, 400000, 'Bank', 'TT-001');
   assert.equal((ws.importOrders ?? [])[0].paidAmountEtb, 400000);
-  assert.equal((ws.suppliers ?? [])[0].totalPayableEtb, 620000);
+  assert.equal((ws.suppliers ?? [])[0].totalPayableEtb, 560000);
 
   // Phase 3: Create customer & Quotation, then convert to Invoice sold by Hanna Tesfaye
   const custRes = applyLocalCreateCustomer(ws, salesRep, {
@@ -315,7 +315,7 @@ test('Phase 2-4 full lifecycle: import receipt, serial-locked sale with seller a
   assert.equal(summary.totalExpensesEtb, 85000);
   assert.equal(summary.netProfitEtb, 105000);
   assert.equal(summary.accountsReceivableEtb, 305000);
-  assert.equal(summary.accountsPayableEtb, 620000);
+  assert.equal(summary.accountsPayableEtb, 560000);
   // Bank ledger: +500,000 (sale payment) - 400,000 (import payment) - 85,000 (expense) = 15,000
   assert.equal(summary.bankBalanceEtb, 15000);
 
