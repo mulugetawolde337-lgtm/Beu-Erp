@@ -92,6 +92,160 @@ export function allocateImportLandedCosts(params: {
   };
 }
 
+export interface LandedCostV2Result extends LandedCostAllocationResult {
+  effectiveAllocationMethod: 'value' | 'weight';
+  totalWeightKg: number;
+  breakdownEtb: {
+    freight: number;
+    duty: number;
+    clearing: number;
+    portCharges: number;
+    other: number;
+  };
+}
+
+export function allocateImportLandedCostsV2(params: {
+  items: Array<
+    Pick<
+      ImportOrderItem,
+      'productId' | 'productName' | 'modelNumber' | 'isSerialized' | 'quantity' | 'unitForeignCost'
+    > & { unitWeightKg?: number }
+  >;
+  exchangeRateToEtb: number;
+  allocationMethod: 'value' | 'weight';
+  costLines: Array<{
+    costType: 'freight' | 'duty' | 'clearing' | 'port_charges' | 'other';
+    amountEtb?: number;
+    foreignAmount?: number;
+    exchangeRate?: number;
+  }>;
+}): LandedCostV2Result {
+  const rate = Math.max(0.0001, Number(params.exchangeRateToEtb) || 1);
+  const breakdownEtb = {
+    freight: 0,
+    duty: 0,
+    clearing: 0,
+    portCharges: 0,
+    other: 0,
+  };
+
+  for (const cl of params.costLines) {
+    let amt = Math.max(0, Number(cl.amountEtb) || 0);
+    if (amt === 0 && (Number(cl.foreignAmount) || 0) > 0) {
+      const fx = Math.max(0, Number(cl.foreignAmount) || 0);
+      const r = Math.max(0.0001, Number(cl.exchangeRate) || rate);
+      amt = roundEtb(fx * r);
+    }
+    if (amt <= 0) continue;
+    if (cl.costType === 'freight') breakdownEtb.freight = roundEtb(breakdownEtb.freight + amt);
+    else if (cl.costType === 'duty') breakdownEtb.duty = roundEtb(breakdownEtb.duty + amt);
+    else if (cl.costType === 'clearing') breakdownEtb.clearing = roundEtb(breakdownEtb.clearing + amt);
+    else if (cl.costType === 'port_charges')
+      breakdownEtb.portCharges = roundEtb(breakdownEtb.portCharges + amt);
+    else breakdownEtb.other = roundEtb(breakdownEtb.other + amt);
+  }
+
+  const totalAdditionalEtb = roundEtb(
+    breakdownEtb.freight +
+      breakdownEtb.duty +
+      breakdownEtb.clearing +
+      breakdownEtb.portCharges +
+      breakdownEtb.other,
+  );
+
+  const lineFobEtb = params.items.map((item) => {
+    const qty = Math.max(1, Math.trunc(item.quantity));
+    const unitForeign = Math.max(0, Number(item.unitForeignCost) || 0);
+    return roundEtb(qty * unitForeign * rate);
+  });
+  const lineWeights = params.items.map((item) => {
+    const qty = Math.max(1, Math.trunc(item.quantity));
+    const w = Math.max(0, Number(item.unitWeightKg) || 0);
+    return qty * w;
+  });
+
+  const subtotalEtb = roundEtb(lineFobEtb.reduce((acc, v) => acc + v, 0));
+  const totalWeightKg = Math.round(lineWeights.reduce((acc, v) => acc + v, 0) * 1000) / 1000;
+  const totalUnits = params.items.reduce((acc, it) => acc + Math.max(1, Math.trunc(it.quantity)), 0);
+
+  const effectiveAllocationMethod: 'value' | 'weight' =
+    params.allocationMethod === 'weight' && totalWeightKg > 0 ? 'weight' : 'value';
+
+  const allocatedItems: ImportOrderItem[] = params.items.map((item, idx) => {
+    const qty = Math.max(1, Math.trunc(item.quantity));
+    const fobLine = lineFobEtb[idx];
+    const lineWeight = lineWeights[idx];
+    const share =
+      effectiveAllocationMethod === 'weight' && totalWeightKg > 0
+        ? lineWeight / totalWeightKg
+        : subtotalEtb > 0
+          ? fobLine / subtotalEtb
+          : totalUnits > 0
+            ? qty / totalUnits
+            : 0;
+    const allocatedExtra = totalAdditionalEtb * share;
+    const unitLandedCostEtb = roundEtb((fobLine + allocatedExtra) / qty);
+    return {
+      productId: item.productId,
+      productName: item.productName,
+      modelNumber: item.modelNumber,
+      isSerialized: item.isSerialized,
+      quantity: qty,
+      unitForeignCost: roundEtb(item.unitForeignCost),
+      unitLandedCostEtb,
+    };
+  });
+
+  return {
+    items: allocatedItems,
+    subtotalEtb,
+    totalAdditionalEtb,
+    totalLandedCostEtb: roundEtb(subtotalEtb + totalAdditionalEtb),
+    effectiveAllocationMethod,
+    totalWeightKg,
+    breakdownEtb,
+  };
+}
+
+export function computeRealizedFxVariance(
+  foreignAmount: number,
+  bookedRateToEtb: number,
+  spotRateToEtb: number,
+): {
+  apSettledEtb: number;
+  cashPaidEtb: number;
+  fxGainLossEtb: number;
+} {
+  const fx = Math.max(0, Number(foreignAmount) || 0);
+  const booked = Math.max(0.0001, Number(bookedRateToEtb) || 1);
+  const spot = Math.max(0.0001, Number(spotRateToEtb) || 1);
+  const apSettledEtb = roundEtb(fx * booked);
+  const cashPaidEtb = roundEtb(fx * spot);
+  // Positive = gain (spot < booked, paid fewer ETB than booked); negative = loss (spot > booked)
+  const fxGainLossEtb = roundEtb(apSettledEtb - cashPaidEtb);
+  return { apSettledEtb, cashPaidEtb, fxGainLossEtb };
+}
+
+export function computeReconciliationVariance(
+  journalEtb: number,
+  subledgerEtb: number,
+): {
+  journalEtb: number;
+  subledgerEtb: number;
+  varianceEtb: number;
+  matched: boolean;
+} {
+  const j = roundEtb(journalEtb);
+  const s = roundEtb(subledgerEtb);
+  const varianceEtb = roundEtb(j - s);
+  return {
+    journalEtb: j,
+    subledgerEtb: s,
+    varianceEtb,
+    matched: Math.abs(varianceEtb) <= 0.05,
+  };
+}
+
 export function computeSalePaymentStatus(
   docType: SaleDocType,
   totalAmountEtb: number,

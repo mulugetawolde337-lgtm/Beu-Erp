@@ -5,6 +5,7 @@ import {
   FinancialSummary,
   ImportOrder,
   Language,
+  LcExpiryAlertRecord,
   Product,
   SaleRecord,
   SerialUnit,
@@ -28,6 +29,7 @@ interface DashboardViewProps {
   importOrders?: ImportOrder[];
   financialSummary?: FinancialSummary;
   warrantyAlerts?: WarrantyExpiryAlertPayload | null;
+  lcAlerts?: LcExpiryAlertRecord[];
   canViewPurchaseCosts: boolean;
   canRegisterProduct: boolean;
   canViewImports?: boolean;
@@ -53,6 +55,7 @@ export function DashboardView({
   importOrders = [],
   financialSummary,
   warrantyAlerts,
+  lcAlerts = [],
   canViewPurchaseCosts,
   canRegisterProduct,
   canViewImports = false,
@@ -433,6 +436,32 @@ export function DashboardView({
             </button>
           </div>
         )}
+
+      {/* Phase 5 LC Expiry Alerts Strip (Strictly Finance Roles Only) */}
+      {supabaseMode && canViewFinance && lcAlerts.length > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 text-xs text-amber-950 font-semibold">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              {t(language, 'lcExpiryAlertsBanner')}:{' '}
+              <span className="font-mono font-bold tabular-nums">{lcAlerts.length}</span> (
+              {lcAlerts
+                .slice(0, 3)
+                .map((lc) => `${lc.lcNumber} (${lc.daysUntilExpiry}d)`)
+                .join(', ')}
+              )
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('phase2_imports')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B0C0E] text-[#FACC15] text-xs font-bold hover:bg-neutral-800 whitespace-nowrap cursor-pointer"
+          >
+            <span>{t(language, 'tabLettersOfCredit')}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 2-Column Breakdown + Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

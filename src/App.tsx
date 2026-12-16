@@ -79,10 +79,12 @@ import {
   ExpenseRecord,
   FinancialAccount,
   FinancialSettings,
+  FinancialSummary,
   ImportCurrency,
   ImportOrder,
   ImportOrderStatus,
   Language,
+  LcExpiryAlertRecord,
   LedgerEntry,
   PaymentMethod,
   Product,
@@ -210,6 +212,11 @@ import {
   fetchPhase4OperationsData,
   recordServiceSupabase,
 } from './services/supabasePhase4';
+import {
+  getCashBankJournalReportSupabase,
+  getLcExpiryAlertsSupabase,
+  getProfitAndLossReportSupabase,
+} from './services/supabasePhase5';
 import { getSupabaseClient, isSupabaseConfigured } from './lib/supabase';
 import { roleRequiresMfa } from './utils/roleMapping';
 import {
@@ -348,6 +355,8 @@ function AppContent() {
   const [phase4Alerts, setPhase4Alerts] = useState<WarrantyExpiryAlertPayload | null>(null);
   const [offlineClaimDrafts, setOfflineClaimDrafts] = useState<OfflineWarrantyClaimDraft[]>([]);
   const [offlineServiceDrafts, setOfflineServiceDrafts] = useState<OfflineServiceDraft[]>([]);
+  const [journalSummaryOverride, setJournalSummaryOverride] = useState<Partial<FinancialSummary> | null>(null);
+  const [lcExpiryAlerts, setLcExpiryAlerts] = useState<LcExpiryAlertRecord[]>([]);
 
   // Browser history synchronization
   useEffect(() => {
@@ -486,6 +495,40 @@ function AppContent() {
         setAuditLogs(logs);
       } else {
         setAuditLogs([]);
+      }
+
+      if (perms.canViewFinance) {
+        const [pnlReport, cbReport, lcAlerts] = await Promise.all([
+          getProfitAndLossReportSupabase().catch(() => null),
+          getCashBankJournalReportSupabase().catch(() => null),
+          getLcExpiryAlertsSupabase(30).catch(() => []),
+        ]);
+        if (pnlReport || cbReport) {
+          setJournalSummaryOverride({
+            ...(pnlReport
+              ? {
+                  grossSalesRevenueEtb: pnlReport.grossSalesRevenueEtb,
+                  netSalesRevenueEtb: pnlReport.netRevenueEtb,
+                  cogsEtb: pnlReport.cogsEtb,
+                  grossProfitEtb: pnlReport.grossProfitEtb,
+                  totalExpensesEtb: pnlReport.operatingExpensesEtb,
+                  netProfitEtb: pnlReport.netProfitEtb,
+                }
+              : {}),
+            ...(cbReport
+              ? {
+                  cashBalanceEtb: cbReport.cashBalanceEtb,
+                  bankBalanceEtb: cbReport.bankBalanceEtb,
+                }
+              : {}),
+          });
+        } else {
+          setJournalSummaryOverride(null);
+        }
+        setLcExpiryAlerts(lcAlerts);
+      } else {
+        setJournalSummaryOverride(null);
+        setLcExpiryAlerts([]);
       }
 
       const nowIso = new Date().toISOString();
@@ -1049,18 +1092,33 @@ function AppContent() {
     [userProfile],
   );
 
-  const financialSummary = useMemo(
-    () =>
-      computeFinancialSummary({
-        sales,
-        importOrders,
-        expenses,
-        ledgerEntries,
-        customers,
-        suppliers,
-      }),
-    [sales, importOrders, expenses, ledgerEntries, customers, suppliers],
-  );
+  const financialSummary = useMemo(() => {
+    const base = computeFinancialSummary({
+      sales,
+      importOrders,
+      expenses,
+      ledgerEntries,
+      customers,
+      suppliers,
+    });
+    if (supabaseEnabled && !isLocalMode && journalSummaryOverride) {
+      return {
+        ...base,
+        ...journalSummaryOverride,
+      };
+    }
+    return base;
+  }, [
+    sales,
+    importOrders,
+    expenses,
+    ledgerEntries,
+    customers,
+    suppliers,
+    supabaseEnabled,
+    isLocalMode,
+    journalSummaryOverride,
+  ]);
 
   const existingSerialSet = useMemo(
     () => new Set(serialUnits.map((u) => u.serialNumber.toUpperCase())),
@@ -1266,6 +1324,8 @@ function AppContent() {
     setLedgerEntries([]);
     setFinancialSettings(createDefaultFinancialSettings());
     setAuditLogs([]);
+    setJournalSummaryOverride(null);
+    setLcExpiryAlerts([]);
     setSyncModalOpen(false);
     setAuthErrorKey(null);
     isLocalModeRef.current = false;
@@ -1414,6 +1474,8 @@ function AppContent() {
       setPhase4Services([]);
       setPhase4DeliveryNotes([]);
       setPhase4Alerts(null);
+      setJournalSummaryOverride(null);
+      setLcExpiryAlerts([]);
       navigatePath('/', true);
     };
     if (isLocalModeRef.current) {
@@ -1583,6 +1645,7 @@ function AppContent() {
       | 'defaultWarrantyMonths'
       | 'serviceIntervalMonths'
       | 'serviceIntervalHours'
+      | 'weightKg'
     >,
   ) => {
     if (!userProfile) return;
@@ -2310,6 +2373,7 @@ function AppContent() {
     account: FinancialAccount;
     referenceCode?: string;
     incurredDate: string;
+    expenseAccountCode?: string;
   }) => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
@@ -2617,6 +2681,7 @@ function AppContent() {
                   importOrders={importOrders}
                   financialSummary={financialSummary}
                   warrantyAlerts={phase4Alerts}
+                  lcAlerts={lcExpiryAlerts}
                   canViewPurchaseCosts={permissions.canViewPurchaseCosts}
                   canRegisterProduct={permissions.canRegisterProduct}
                   canViewImports={permissions.canViewImports}
@@ -2752,6 +2817,10 @@ function AppContent() {
                   suppliers={suppliers}
                   importOrders={importOrders}
                   permissions={permissions}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
+                  defaultAllocationMethod={financialSettings.landedCostAllocationMethod ?? 'value'}
+                  lcExpiryAlerts={lcExpiryAlerts}
+                  onRefreshData={() => refreshSupabaseData(userProfile)}
                   onCreateSupplier={handleCreateSupplier}
                   onCreateImportOrder={handleCreateImportOrder}
                   onAdvanceStatus={handleAdvanceImportStatus}
@@ -2786,6 +2855,7 @@ function AppContent() {
                   onSaveOfflineDraft={handleSaveOfflineDraft}
                   onUploadOfflineDrafts={handleUploadOfflineDrafts}
                   onDiscardOfflineDraft={handleDiscardOfflineDraft}
+                  onRefreshData={() => refreshSupabaseData(userProfile)}
                 />
               )}
 
@@ -2799,6 +2869,9 @@ function AppContent() {
                   ledgerEntries={ledgerEntries}
                   financialSettings={financialSettings}
                   permissions={permissions}
+                  supabaseMode={supabaseEnabled && !isLocalMode}
+                  isSuperAdmin={userProfile.role === UserRole.SUPER_ADMIN}
+                  onRefreshData={() => refreshSupabaseData(userProfile)}
                   onCreateExpense={handleCreateExpense}
                   onUpdateFinancialSettings={handleUpdateFinancialSettings}
                 />

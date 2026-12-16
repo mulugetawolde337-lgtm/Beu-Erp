@@ -112,6 +112,7 @@ export interface Product {
   warehouseLocation: string;
   imageUrl: string;
   isSerialized: boolean;
+  weightKg?: number;
   stockStatus: StockStatus;
   defaultWarrantyMonths?: number;
   serviceIntervalMonths?: number | null;
@@ -186,6 +187,7 @@ export type ImportOrderStatus =
   | 'Ordered'
   | 'In Transit'
   | 'Customs Clearance'
+  | 'Partially Received'
   | 'Received';
 
 export interface Supplier {
@@ -204,11 +206,13 @@ export interface Supplier {
 }
 
 export interface ImportOrderItem {
+  id?: string;
   productId: string;
   productName: string;
   modelNumber: string;
   isSerialized: boolean;
   quantity: number;
+  receivedQuantity?: number;
   unitForeignCost: number;
   unitLandedCostEtb: number;
   receivedSerials?: string[];
@@ -222,9 +226,14 @@ export interface ImportOrder {
   status: ImportOrderStatus;
   currency: ImportCurrency;
   exchangeRateToEtb: number;
+  foreignTotal?: number;
+  paidForeign?: number;
   freightCostEtb: number;
   customsDutyEtb: number;
+  clearingCostEtb?: number;
+  portChargesEtb?: number;
   otherCostsEtb: number;
+  allocationMethod?: 'value' | 'weight';
   items: ImportOrderItem[];
   warehouseLocation: string;
   subtotalEtb: number;
@@ -330,6 +339,7 @@ export interface ExpenseRecord {
   account: FinancialAccount;
   referenceCode: string;
   incurredDate: string;
+  expenseAccountCode?: string;
   recordedByUid: string;
   recordedByName: string;
   recordedByEmail: string;
@@ -340,7 +350,7 @@ export interface LedgerEntry {
   id: string;
   account: FinancialAccount;
   entryType: 'Inflow' | 'Outflow';
-  sourceType: 'Sale Payment' | 'Import Payment' | 'Expense' | 'Manual';
+  sourceType: 'Sale Payment' | 'Import Payment' | 'Expense' | 'Manual' | 'LC Margin Deposit';
   sourceId: string;
   reference: string;
   description: string;
@@ -360,6 +370,7 @@ export interface FinancialSettings {
   backupPublicKeyPem?: string;
   warrantyStartMode?: 'sale' | 'delivery';
   warrantyReplacementMode?: 'carry_over' | 'restart';
+  landedCostAllocationMethod?: 'value' | 'weight';
   updatedByUid?: string;
   updatedAt: string;
 }
@@ -678,3 +689,342 @@ export type ActiveView =
   | 'phase4_finance'
   | 'warranty_service'
   | 'admin_backup';
+
+// Phase 5: Accounting Integrity, COA, Periods, FX, Landed Cost & Letters of Credit
+export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'cogs' | 'expense';
+export type NormalBalance = 'debit' | 'credit';
+
+export interface ChartOfAccountRecord {
+  code: string;
+  name: string;
+  nameAm: string;
+  accountType: AccountType;
+  normalBalance: NormalBalance;
+  isSystem: boolean;
+  isActive: boolean;
+  description: string;
+  lineCount: number;
+  debitTotalEtb: number;
+  creditTotalEtb: number;
+  netBalanceEtb: number;
+  updatedAt: string;
+}
+
+export interface AccountingPeriodRecord {
+  periodYear: number;
+  periodMonth: number;
+  periodLabel: string;
+  status: 'open' | 'closed';
+  closedAt?: string;
+  closedByName: string;
+  reopenedAt?: string;
+  reopenedByName: string;
+  reopenReason: string;
+  notes: string;
+  journalCount: number;
+}
+
+export interface JournalLineRecord {
+  id?: string;
+  accountCode: string;
+  accountName: string;
+  debitEtb: number;
+  creditEtb: number;
+}
+
+export interface JournalEntryRecord {
+  id: string;
+  entryNumber: string;
+  sourceType: string;
+  sourceId: string;
+  entryDate: string;
+  description: string;
+  reversedEntryId?: string;
+  reversedByEntryId?: string;
+  reversedByEntryNumber?: string;
+  postedByUid: string;
+  postedByName: string;
+  createdAt: string;
+  totalDebitEtb: number;
+  totalCreditEtb: number;
+  lines: JournalLineRecord[];
+}
+
+export interface TrialBalanceAccountRow {
+  accountCode: string;
+  accountName: string;
+  accountNameAm: string;
+  accountType: AccountType;
+  normalBalance: NormalBalance;
+  debitTotalEtb: number;
+  creditTotalEtb: number;
+  netDebitEtb: number;
+  netCreditEtb: number;
+}
+
+export interface TrialBalanceReport {
+  asOfDate: string;
+  startDate: string | null;
+  accounts: TrialBalanceAccountRow[];
+  totalDebitEtb: number;
+  totalCreditEtb: number;
+  differenceEtb: number;
+  isBalanced: boolean;
+}
+
+export interface ProfitAndLossJournalReport {
+  startDate: string | null;
+  endDate: string;
+  grossSalesRevenueEtb: number;
+  salesReturnsEtb: number;
+  realizedFxGainEtb: number;
+  otherRevenueEtb: number;
+  netRevenueEtb: number;
+  cogsEtb: number;
+  grossProfitEtb: number;
+  realizedFxLossEtb: number;
+  operatingExpensesEtb: number;
+  netProfitEtb: number;
+  accounts: Array<{
+    accountCode: string;
+    accountName: string;
+    accountNameAm: string;
+    accountType: AccountType;
+    amountEtb: number;
+  }>;
+}
+
+export interface BalanceSheetAccountRow {
+  accountCode: string;
+  accountName: string;
+  accountNameAm: string;
+  balanceEtb: number;
+}
+
+export interface BalanceSheetReport {
+  asOfDate: string;
+  assets: BalanceSheetAccountRow[];
+  liabilities: BalanceSheetAccountRow[];
+  equity: BalanceSheetAccountRow[];
+  currentNetEarningsEtb: number;
+  totalAssetsEtb: number;
+  totalLiabilitiesEtb: number;
+  totalEquityEtb: number;
+  totalLiabilitiesAndEquityEtb: number;
+  isBalanced: boolean;
+}
+
+export interface CashBankJournalReport {
+  startDate: string | null;
+  endDate: string;
+  cashBalanceEtb: number;
+  bankBalanceEtb: number;
+  lcMarginDepositEtb: number;
+  totalLiquidCashBankEtb: number;
+  movements: Array<{
+    entryNumber: string;
+    entryDate: string;
+    sourceType: string;
+    accountCode: string;
+    accountName: string;
+    description: string;
+    inflowEtb: number;
+    outflowEtb: number;
+  }>;
+}
+
+export interface AccountingReconciliationCheck {
+  key: string;
+  label: string;
+  journalEtb: number;
+  subledgerEtb: number;
+  varianceEtb: number;
+  matched: boolean;
+}
+
+export interface AccountingReconciliationReport {
+  checkedAt: string;
+  overallStatus: 'matched' | 'variance_detected';
+  isReconciled: boolean;
+  checks: AccountingReconciliationCheck[];
+}
+
+export interface AgingPartyRow {
+  partyId: string;
+  partyName: string;
+  creditLimitEtb?: number;
+  totalDueEtb: number;
+  bucket030Etb: number;
+  bucket3160Etb: number;
+  bucket6190Etb: number;
+  bucket90PlusEtb: number;
+}
+
+export interface AgingTotals {
+  totalDueEtb: number;
+  bucket030Etb: number;
+  bucket3160Etb: number;
+  bucket6190Etb: number;
+  bucket90PlusEtb: number;
+}
+
+export interface ArApAgingReport {
+  asOfDate: string;
+  arRows: AgingPartyRow[];
+  arTotals: AgingTotals;
+  apRows: AgingPartyRow[];
+  apTotals: AgingTotals;
+}
+
+export interface CustomerStatementReport {
+  customerId: string;
+  customerName: string;
+  customerType: CustomerType;
+  creditLimitEtb: number;
+  totalInvoicedEtb: number;
+  totalCreditedEtb: number;
+  totalNetCollectedEtb: number;
+  openBalanceEtb: number;
+  availableCreditEtb: number | null;
+  transactions: Array<{
+    txDate: string;
+    txType: string;
+    docNumber: string;
+    description: string;
+    debitEtb: number;
+    creditEtb: number;
+    runningBalanceEtb: number;
+  }>;
+}
+
+export interface SupplierStatementReport {
+  supplierId: string;
+  supplierName: string;
+  currency: ImportCurrency;
+  totalPayableEtb: number;
+  transactions: Array<{
+    txDate: string;
+    txType: string;
+    docNumber: string;
+    description: string;
+    creditEtb: number;
+    debitEtb: number;
+    foreignDelta: number;
+    runningPayableEtb: number;
+  }>;
+}
+
+export type PurchaseOrderCostType = 'freight' | 'duty' | 'clearing' | 'port_charges' | 'other';
+
+export interface PurchaseOrderCostLineInput {
+  costType: PurchaseOrderCostType;
+  description: string;
+  currency?: ImportCurrency;
+  foreignAmount?: number;
+  exchangeRate?: number;
+  amountEtb: number;
+}
+
+export interface PoLandedCostReport {
+  poId: string;
+  poNumber: string;
+  supplierName: string;
+  status: ImportOrderStatus;
+  currency: ImportCurrency;
+  exchangeRateToEtb: number;
+  foreignTotal: number;
+  paidForeign: number;
+  allocationMethod: 'value' | 'weight';
+  totalWeightKg: number;
+  subtotalEtb: number;
+  overheadEtb: number;
+  totalLandedCostEtb: number;
+  paidAmountEtb: number;
+  costLines: Array<{
+    id: string;
+    costType: PurchaseOrderCostType;
+    description: string;
+    amountEtb: number;
+    currency: ImportCurrency;
+    foreignAmount: number;
+    exchangeRate: number;
+  }>;
+  lines: Array<{
+    poLineId: string;
+    productId: string;
+    productName: string;
+    modelNumber: string;
+    weightKg: number;
+    lineWeightKg: number;
+    quantity: number;
+    receivedQuantity: number;
+    unitForeignCost: number;
+    merchandiseEtb: number;
+    allocatedOverheadEtb: number;
+    unitLandedCostEtb: number;
+    lineLandedTotalEtb: number;
+  }>;
+  receipts: Array<{
+    id: string;
+    receiptNumber: string;
+    receivedDate: string;
+    subtotalLandedEtb: number;
+    notes: string;
+  }>;
+}
+
+export interface UnrealizedFxReport {
+  rows: Array<{
+    poId: string;
+    poNumber: string;
+    supplierName: string;
+    currency: ImportCurrency;
+    openForeign: number;
+    bookedRate: number;
+    spotRate: number;
+    bookedEtb: number;
+    spotEtb: number;
+    unrealizedGainLossEtb: number;
+  }>;
+  totalBookedEtb: number;
+  totalRevaluedEtb: number;
+  totalUnrealizedGainLossEtb: number;
+}
+
+export type LetterOfCreditStatus = 'draft' | 'opened' | 'utilized' | 'amended' | 'expired' | 'closed';
+
+export interface LetterOfCreditRecord {
+  id: string;
+  lcNumber: string;
+  purchaseOrderId?: string;
+  poNumber: string;
+  supplierId: string;
+  supplierName: string;
+  issuingBank: string;
+  currency: ImportCurrency;
+  lcAmountForeign: number;
+  exchangeRateToEtb: number;
+  lcAmountEtb: number;
+  marginPercent: number;
+  marginAmountEtb: number;
+  marginPosted: boolean;
+  status: LetterOfCreditStatus;
+  issueDate: string;
+  expiryDate: string;
+  daysUntilExpiry: number;
+  notes: string;
+  updatedAt: string;
+}
+
+export interface LcExpiryAlertRecord {
+  id: string;
+  lcNumber: string;
+  supplierName: string;
+  issuingBank: string;
+  currency: ImportCurrency;
+  lcAmountForeign: number;
+  marginAmountEtb: number;
+  status: LetterOfCreditStatus;
+  expiryDate: string;
+  daysUntilExpiry: number;
+}

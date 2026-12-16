@@ -127,6 +127,33 @@ export function mapPhase2ServerErrorKey(err: unknown): TranslationKey | null {
   if (msg.includes('PO_ALREADY_RECEIVED')) {
     return 'errPoAlreadyReceived';
   }
+  if (msg.includes('UNBALANCED_JOURNAL_ENTRY')) {
+    return 'errUnbalancedJournal';
+  }
+  if (msg.includes('SYSTEM_ACCOUNT_PROTECTED')) {
+    return 'errSystemAccountProtected';
+  }
+  if (msg.includes('ACCOUNT_IN_USE')) {
+    return 'errAccountInUse';
+  }
+  if (msg.includes('ACCOUNT_INACTIVE')) {
+    return 'errAccountInactive';
+  }
+  if (msg.includes('CANNOT_REVERSE_REVERSAL')) {
+    return 'errCannotReverseReversal';
+  }
+  if (msg.includes('JOURNAL_ALREADY_REVERSED')) {
+    return 'errJournalAlreadyReversed';
+  }
+  if (msg.includes('OVER_RECEIPT_BLOCKED')) {
+    return 'errOverReceiptBlocked';
+  }
+  if (msg.includes('PO_ALREADY_SETTLED')) {
+    return 'errPoAlreadySettled';
+  }
+  if (msg.includes('LC_NUMBER_AND_BANK_REQUIRED')) {
+    return 'errLcFieldsRequired';
+  }
   if (msg.includes('UNAUTHORIZED')) {
     return 'errNoPermission';
   }
@@ -144,8 +171,15 @@ export async function fetchSupabaseCatalogWithStock(role: UserRole): Promise<Pro
   const canCost = roleCanViewCosts(role);
   const viewName = canCost ? 'products_catalog_privileged' : 'products_catalog_public';
 
-  const { data, error } = await supabase.from(viewName).select('*').order('name');
+  const [{ data, error }, { data: weightRows }] = await Promise.all([
+    supabase.from(viewName).select('*').order('name'),
+    supabase.from('products').select('id, weight_kg'),
+  ]);
   if (error || !data) return [];
+
+  const weightMap = new Map(
+    (weightRows ?? []).map((w) => [String(w.id), Number(w.weight_kg ?? 0)]),
+  );
 
   return data.map((row) => ({
     id: String(row.id),
@@ -166,6 +200,7 @@ export async function fetchSupabaseCatalogWithStock(role: UserRole): Promise<Pro
     warehouseLocation: String(row.warehouse_location ?? 'Kaliti Main Hub'),
     imageUrl: String(row.image_url ?? ''),
     isSerialized: Boolean(row.is_serialized),
+    weightKg: weightMap.get(String(row.id)) ?? Number(row.weight_kg ?? 0),
     stockStatus: (row.stock_status as StockStatus) ?? StockStatus.IN_STOCK,
     defaultWarrantyMonths:
       row.default_warranty_months != null ? Number(row.default_warranty_months) : 12,
@@ -422,7 +457,15 @@ export async function registerProductSupabase(payload: RegisterProductPayload): 
     p_service_interval_hours: payload.serviceIntervalHours ?? null,
   });
   if (error) throw new Error(error.message);
-  return String(data);
+  const productId = String(data);
+  if (payload.weightKg !== undefined && payload.weightKg > 0) {
+    const { error: wErr } = await supabase.rpc('update_product_weight_server', {
+      p_product_id: productId,
+      p_weight_kg: payload.weightKg,
+    });
+    if (wErr) throw new Error(wErr.message);
+  }
+  return productId;
 }
 
 export async function updateProductSupabase(
@@ -445,6 +488,7 @@ export async function updateProductSupabase(
     selling_price_etb: updates.sellingPriceEtb ?? product.sellingPriceEtb,
     min_stock_level: updates.minStockLevel ?? product.minStockLevel,
     image_url: updates.imageUrl ?? product.imageUrl,
+    weight_kg: updates.weightKg ?? product.weightKg ?? 0,
     default_warranty_months:
       updates.defaultWarrantyMonths ?? product.defaultWarrantyMonths ?? 12,
     service_interval_months:

@@ -118,6 +118,7 @@ export interface LocalProductInput {
   imageUrl: string;
   isSerialized: boolean;
   serialNumbers: string[];
+  weightKg?: number;
 }
 
 export interface LocalStockOpInput {
@@ -225,6 +226,7 @@ export function applyLocalProductRegistration(
     warehouseLocation: payload.warehouseLocation.trim().slice(0, 120),
     imageUrl: payload.imageUrl.trim().slice(0, 500),
     isSerialized: payload.isSerialized,
+    weightKg: payload.weightKg != null ? Math.max(0, Number(payload.weightKg) || 0) : 0,
     stockStatus: computeStockStatus(qty, 0, payload.minStockLevel),
     createdByUid: actor.uid,
     createdAt: now,
@@ -317,6 +319,7 @@ export function applyLocalProductUpdate(
     | 'sellingPriceEtb'
     | 'minStockLevel'
     | 'imageUrl'
+    | 'weightKg'
   >,
   now = new Date().toISOString(),
 ): Pick<LocalWorkspaceData, 'products' | 'serialUnits' | 'movements' | 'auditLogs'> {

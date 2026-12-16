@@ -25,6 +25,7 @@ import { QrScannerModal } from './QrScannerModal';
 import {
   CompanyProfile,
   Customer,
+  CustomerStatementReport,
   CustomerType,
   FinancialAccount,
   FinancialSettings,
@@ -47,6 +48,10 @@ import {
 import { RolePermissions } from '../utils/rbac';
 import { OfflineSaleDraft } from '../utils/offlineDraftQueue';
 import { formatPhase2Error } from '../services/supabasePhase2';
+import {
+  getCustomerStatementSupabase,
+  updateCustomerCreditLimitSupabase,
+} from '../services/supabasePhase5';
 
 interface SalesCustomersViewProps {
   language: Language;
@@ -132,6 +137,7 @@ interface SalesCustomersViewProps {
   ) => Promise<void>;
   onUploadOfflineDrafts?: () => Promise<void>;
   onDiscardOfflineDraft?: (draftId: string) => Promise<void>;
+  onRefreshData?: () => Promise<void>;
 }
 
 const CUSTOMER_TYPES: CustomerType[] = ['Corporate', 'Government', 'Individual'];
@@ -173,6 +179,7 @@ export function SalesCustomersView({
   onSaveOfflineDraft,
   onUploadOfflineDrafts,
   onDiscardOfflineDraft,
+  onRefreshData,
 }: SalesCustomersViewProps) {
   const [activeTab, setActiveTab] = useState<'sales' | 'customers' | 'sellers'>('sales');
   const [search, setSearch] = useState('');
@@ -236,6 +243,15 @@ export function SalesCustomersView({
 
   // Printable Document Modal
   const [inspectSale, setInspectSale] = useState<SaleRecord | null>(null);
+
+  // Phase 5: Customer Credit Limit & Statement
+  const [creditLimitTarget, setCreditLimitTarget] = useState<Customer | null>(null);
+  const [creditLimitInput, setCreditLimitInput] = useState('0');
+  const [creditLimitReason, setCreditLimitReason] = useState('');
+  const [customerStatement, setCustomerStatement] = useState<CustomerStatementReport | null>(null);
+
+  const canManageCustomerCreditAndStatement =
+    supabaseMode && (permissions.canRecordPayments || permissions.canViewFinance);
 
   const activeStaffUsers = useMemo(
     () => users.filter((u) => u.isActive),
@@ -595,6 +611,40 @@ export function SalesCustomersView({
       setCreditNoteTarget(null);
       setCnReason('');
       setCnRestock(true);
+    } catch (err) {
+      setErrorMsg(formatPhase2Error(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateCreditLimitSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!creditLimitTarget) return;
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      await updateCustomerCreditLimitSupabase({
+        customerId: creditLimitTarget.id,
+        creditLimitEtb: Math.max(0, Number(creditLimitInput) || 0),
+        reason: creditLimitReason.trim(),
+      });
+      setCreditLimitTarget(null);
+      setCreditLimitReason('');
+      if (onRefreshData) await onRefreshData();
+    } catch (err) {
+      setErrorMsg(formatPhase2Error(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenCustomerStatement = async (customerId: string) => {
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      const report = await getCustomerStatementSupabase({ customerId });
+      setCustomerStatement(report);
     } catch (err) {
       setErrorMsg(formatPhase2Error(err, language));
     } finally {
@@ -1176,6 +1226,9 @@ export function SalesCustomersView({
                     <th className="py-3 px-4">{t(language, 'fieldContactInfo')}</th>
                     <th className="py-3 px-4 text-right">{t(language, 'colTotalPurchased')}</th>
                     <th className="py-3 px-4 text-right">{t(language, 'kpiCustomerReceivables')}</th>
+                    {canManageCustomerCreditAndStatement && (
+                      <th className="py-3 px-4 text-right">{t(language, 'colActions')}</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100 text-xs">
@@ -1204,6 +1257,29 @@ export function SalesCustomersView({
                           </div>
                         )}
                       </td>
+                      {canManageCustomerCreditAndStatement && (
+                        <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setErrorMsg(null);
+                              setCreditLimitTarget(c);
+                              setCreditLimitInput(String(c.creditLimitEtb ?? 0));
+                              setCreditLimitReason('');
+                            }}
+                            className="px-2.5 py-1 rounded border border-neutral-300 text-[11px] font-semibold hover:bg-neutral-100 cursor-pointer"
+                          >
+                            {t(language, 'editCreditLimitBtn')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenCustomerStatement(c.id)}
+                            className="px-2.5 py-1 rounded border border-neutral-300 text-[11px] font-semibold hover:bg-neutral-100 cursor-pointer"
+                          >
+                            {t(language, 'customerStatementBtn')}
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -2271,6 +2347,151 @@ export function SalesCustomersView({
         }}
         onClose={() => setScanSaleLineIdx(null)}
       />
+
+      {/* Credit Limit Edit Modal */}
+      {creditLimitTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="bg-white border border-neutral-200 rounded-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 bg-[#0B0C0E] text-white flex items-center justify-between">
+              <h2 className="font-display text-base font-bold">
+                {t(language, 'creditLimitLabel')} · {creditLimitTarget.name}
+              </h2>
+              <button
+                type="button"
+                aria-label={t(language, 'close')}
+                onClick={() => setCreditLimitTarget(null)}
+                className="p-1.5 rounded-md text-neutral-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateCreditLimitSubmit} className="p-6 space-y-4">
+              {errorMsg && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold mb-1">{t(language, 'creditLimitLabel')}</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={creditLimitInput}
+                  onChange={(e) => setCreditLimitInput(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">{t(language, 'colReason')}</label>
+                <input
+                  type="text"
+                  value={creditLimitReason}
+                  onChange={(e) => setCreditLimitReason(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreditLimitTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-neutral-300 text-xs font-semibold cursor-pointer"
+                >
+                  {t(language, 'cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-4 py-2 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold cursor-pointer"
+                >
+                  {t(language, 'saveChanges')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Statement Modal */}
+      {customerStatement && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="bg-white border border-neutral-200 rounded-xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 bg-[#0B0C0E] text-white flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-base font-bold">
+                  {t(language, 'customerStatementBtn')} · {customerStatement.customerName}
+                </h2>
+                <p className="text-xs text-neutral-300">
+                  {t(language, 'creditLimitLabel')}: {formatEtb(customerStatement.creditLimitEtb)} ·{' '}
+                  {t(language, 'availableCreditLabel')}:{' '}
+                  {customerStatement.availableCreditEtb != null
+                    ? formatEtb(customerStatement.availableCreditEtb)
+                    : 'Unlimited'}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label={t(language, 'close')}
+                onClick={() => setCustomerStatement(null)}
+                className="p-1.5 rounded-md text-neutral-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-[#F6F7F9]">
+                  <div className="text-neutral-500">Invoiced</div>
+                  <div className="font-mono font-bold mt-1">{formatEtb(customerStatement.totalInvoicedEtb)}</div>
+                </div>
+                <div className="p-3 rounded-lg bg-[#F6F7F9]">
+                  <div className="text-neutral-500">Credited</div>
+                  <div className="font-mono font-bold mt-1">{formatEtb(customerStatement.totalCreditedEtb)}</div>
+                </div>
+                <div className="p-3 rounded-lg bg-[#F6F7F9]">
+                  <div className="text-neutral-500">Net Collected</div>
+                  <div className="font-mono font-bold text-emerald-700 mt-1">
+                    {formatEtb(customerStatement.totalNetCollectedEtb)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-[#0B0C0E] text-white">
+                  <div className="text-neutral-300">Open Balance</div>
+                  <div className="font-mono font-bold text-[#FACC15] mt-1">
+                    {formatEtb(customerStatement.openBalanceEtb)}
+                  </div>
+                </div>
+              </div>
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-neutral-200 bg-[#F9FAFB] text-[11px] font-semibold text-neutral-500">
+                    <th className="py-2.5 px-3">{t(language, 'colDate')}</th>
+                    <th className="py-2.5 px-3">Doc #</th>
+                    <th className="py-2.5 px-3">{t(language, 'colReason')}</th>
+                    <th className="py-2.5 px-3 text-right">{t(language, 'debitEtbLabel')}</th>
+                    <th className="py-2.5 px-3 text-right">{t(language, 'creditEtbLabel')}</th>
+                    <th className="py-2.5 px-3 text-right">Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {customerStatement.transactions.map((tx, idx) => (
+                    <tr key={`${tx.docNumber}-${idx}`}>
+                      <td className="py-2 px-3 font-mono">{tx.txDate}</td>
+                      <td className="py-2 px-3 font-mono font-semibold">{tx.docNumber}</td>
+                      <td className="py-2 px-3">{tx.description}</td>
+                      <td className="py-2 px-3 text-right font-mono">{formatEtb(tx.debitEtb)}</td>
+                      <td className="py-2 px-3 text-right font-mono">{formatEtb(tx.creditEtb)}</td>
+                      <td className="py-2 px-3 text-right font-mono font-bold">
+                        {formatEtb(tx.runningBalanceEtb)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

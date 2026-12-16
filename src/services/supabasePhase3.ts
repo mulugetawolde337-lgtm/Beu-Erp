@@ -181,11 +181,13 @@ export async function fetchSupabaseImportOrders(products: Product[]): Promise<Im
     const prod = prodMap.get(String(l.product_id));
     const list = linesByPo.get(poId) ?? [];
     list.push({
+      id: String(l.id ?? ''),
       productId: String(l.product_id),
       productName: prod?.name ?? 'Equipment',
       modelNumber: prod?.modelNumber ?? '',
       isSerialized: prod ? prod.isSerialized : true,
       quantity: Number(l.quantity ?? 0),
+      receivedQuantity: Number(l.received_quantity ?? 0),
       unitForeignCost: Number(l.unit_foreign_cost ?? 0),
       unitLandedCostEtb: Number(l.unit_landed_cost_etb ?? 0),
       receivedSerials: Array.isArray(l.received_serials)
@@ -203,9 +205,14 @@ export async function fetchSupabaseImportOrders(products: Product[]): Promise<Im
     status: (row.status as ImportOrderStatus) ?? 'Ordered',
     currency: (row.currency as ImportCurrency) ?? 'USD',
     exchangeRateToEtb: Number(row.exchange_rate_to_etb ?? 1),
+    foreignTotal: row.foreign_total != null ? Number(row.foreign_total) : undefined,
+    paidForeign: row.paid_foreign != null ? Number(row.paid_foreign) : undefined,
     freightCostEtb: Number(row.freight_cost_etb ?? 0),
     customsDutyEtb: Number(row.customs_duty_etb ?? 0),
+    clearingCostEtb: row.clearing_cost_etb != null ? Number(row.clearing_cost_etb) : 0,
+    portChargesEtb: row.port_charges_etb != null ? Number(row.port_charges_etb) : 0,
     otherCostsEtb: Number(row.other_costs_etb ?? 0),
+    allocationMethod: row.allocation_method === 'weight' ? 'weight' : 'value',
     items: linesByPo.get(String(row.id)) ?? [],
     warehouseLocation: String(row.warehouse_location ?? 'Kaliti Main Hub'),
     subtotalEtb: Number(row.subtotal_etb ?? 0),
@@ -374,6 +381,7 @@ export async function createExpenseSupabase(input: {
   account: FinancialAccount;
   referenceCode?: string;
   incurredDate: string;
+  expenseAccountCode?: string;
 }): Promise<void> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
@@ -385,6 +393,7 @@ export async function createExpenseSupabase(input: {
     p_account: input.account,
     p_reference_code: input.referenceCode ?? '',
     p_incurred_date: input.incurredDate,
+    p_expense_account_code: input.expenseAccountCode ?? '6000',
   });
   if (error) throw new Error(error.message);
 }
@@ -414,6 +423,9 @@ export async function updateFinancialSettingsSupabase(params: {
     periodLockBefore: row.period_lock_before ? String(row.period_lock_before) : undefined,
     lastBackupAt: row.last_backup_at ? String(row.last_backup_at) : undefined,
     backupPublicKeyPem: row.backup_public_key_pem ? String(row.backup_public_key_pem) : undefined,
+    warrantyStartMode: row.warranty_start_mode === 'delivery' ? 'delivery' : 'sale',
+    warrantyReplacementMode: row.warranty_replacement_mode === 'restart' ? 'restart' : 'carry_over',
+    landedCostAllocationMethod: row.landed_cost_allocation_method === 'weight' ? 'weight' : 'value',
     updatedByUid: row.updated_by_uid ? String(row.updated_by_uid) : undefined,
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
   };

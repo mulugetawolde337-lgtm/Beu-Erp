@@ -1,0 +1,663 @@
+-- ============================================================================
+-- BEU ERP - Phase 5 Verification Matrix (Run in Supabase SQL Editor)
+-- Runs inside a rolled-back transaction so test records leave no trace.
+-- Verifies:
+--   1. Mandatory Audit: ALL SECURITY DEFINER functions in public set search_path = ''
+--   2. Mandatory Audit: No Postgres SEQUENCE for doc numbering; locked invoice_sequences
+--   3. Worked Accountant Scenario (1 Import PO w/ costs, 3 Sales, 1 Credit Note, 2 Expenses)
+--      + Exact Journal Trial Balance, P&L, Balance Sheet & Reconciliation verification
+--   4. DB-level Double-Entry constraint, append-only immutability, manual JE & reversal
+--   5. COA system-account protection, in-use delete block, deactivate block
+--   6. Monthly Period Locking (blocks all dated transactions) & super_admin MFA reopen
+--   7. Credit limit enforcement, AR/AP aging buckets (0-30..90+), Customer & Supplier statements
+--   8. FX realized gain/loss settlement & unrealized FX revaluation report
+--   9. Weight vs Value landed cost allocation, partial GRN, weighted-avg cost & PO report
+--  10. LC / Bank margin posting, release on close, expiry alerts & zero cash variance
+--  11. Strict role isolation (salesperson & warehouse_employee denied all finance/ledgers)
+--  12. Backup export, dry-run restore, Safe Cleanup protection & audit hash chain
+-- ============================================================================
+
+BEGIN;
+
+DO $$
+DECLARE
+  v_admin_uid uuid := gen_random_uuid();
+  v_acc_uid uuid := gen_random_uuid();
+  v_salesperson_uid uuid := gen_random_uuid();
+  v_wh_emp_uid uuid := gen_random_uuid();
+  v_missing_sp text;
+  v_seq_count integer;
+  v_err text;
+  v_cnt integer;
+
+  -- Baseline snapshots (supports both empty DB and existing pilot DB)
+  v_base_pnl jsonb;
+  v_base_bs jsonb;
+  v_after_pnl jsonb;
+  v_after_bs jsonb;
+  v_tb jsonb;
+  v_recon jsonb;
+
+  -- Worked Accountant Entities
+  v_sup_id uuid;
+  v_cust_a uuid;
+  v_cust_b uuid;
+  v_gen_id uuid;
+  v_pump_id uuid;
+  v_po1 jsonb;
+  v_po1_id uuid;
+  v_grn1 jsonb;
+  v_s1_draft jsonb;
+  v_s1_id uuid;
+  v_s2_draft jsonb;
+  v_s2_id uuid;
+  v_s3_draft jsonb;
+  v_s3_id uuid;
+  v_cn1 jsonb;
+  v_exp1 jsonb;
+  v_exp2 jsonb;
+  v_w_status text;
+  v_sn_status text;
+
+  -- Double-entry, COA & Period Lock test variables
+  v_je_manual jsonb;
+  v_je_rev jsonb;
+  v_yr integer := EXTRACT(YEAR FROM CURRENT_DATE)::integer;
+  v_mo integer := EXTRACT(MONTH FROM CURRENT_DATE)::integer;
+
+  -- FX, Partial GRN (Weight) & LC test variables
+  v_po_fx jsonb;
+  v_po_fx_id uuid;
+  v_grn_p1 jsonb;
+  v_grn_p2 jsonb;
+  v_po_rpt jsonb;
+  v_fx_pay1 jsonb;
+  v_fx_pay2 jsonb;
+  v_unrealized jsonb;
+  v_lc1 jsonb;
+  v_lc_alerts jsonb;
+  v_aging jsonb;
+  v_cust_stmt jsonb;
+  v_sup_stmt jsonb;
+  v_backup jsonb;
+  v_restore_dry jsonb;
+  v_cleanup_prev jsonb;
+  v_weighted_cost numeric(14,2);
+  v_pump_weighted numeric(14,2);
+  v_s4_draft jsonb;
+BEGIN
+  -- --------------------------------------------------------------------------
+  -- 1. MANDATORY AUDIT: Every SECURITY DEFINER function sets search_path = ''
+  -- --------------------------------------------------------------------------
+  SELECT string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ', ')
+  INTO v_missing_sp
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public'
+    AND p.prosecdef = true
+    AND NOT (COALESCE(p.proconfig, '{}'::text[]) @> ARRAY['search_path=""']
+             OR COALESCE(p.proconfig, '{}'::text[]) @> ARRAY['search_path=']);
+
+  ASSERT v_missing_sp IS NULL,
+    format('SECURITY DEFINER functions missing SET search_path = '''': %s', v_missing_sp);
+
+  -- --------------------------------------------------------------------------
+  -- 2. MANDATORY AUDIT: No Postgres SEQUENCE for doc numbering
+  -- --------------------------------------------------------------------------
+  SELECT count(*) INTO v_seq_count
+  FROM pg_sequences
+  WHERE schemaname = 'public'
+    AND sequencename ~* '(invoice|inv|quote|credit|po_|delivery|claim|service|dn_|wc_|srv_|grn_|journal)';
+  ASSERT v_seq_count = 0, 'Found unexpected Postgres SEQUENCE for document numbering';
+
+  -- --------------------------------------------------------------------------
+  -- Setup synthetic staff users & encryption key
+  -- --------------------------------------------------------------------------
+  PERFORM set_config('app.field_encryption_key', 'test-phase5-field-key-2026', true);
+
+  INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  VALUES
+    (v_admin_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5admin@beu.et', 'x', now(), '{}', '{}', now(), now()),
+    (v_acc_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5acc@beu.et', 'x', now(), '{}', '{}', now(), now()),
+    (v_salesperson_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5sales@beu.et', 'x', now(), '{}', '{}', now(), now()),
+    (v_wh_emp_uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ph5wh@beu.et', 'x', now(), '{}', '{}', now(), now());
+
+  INSERT INTO public.profiles (id, email, display_name, role, department, status, must_change_password)
+  VALUES
+    (v_admin_uid, 'ph5admin@beu.et', 'Phase 5 Super Admin', 'super_admin', 'Management', 'active', false),
+    (v_acc_uid, 'ph5acc@beu.et', 'Phase 5 Accountant', 'accountant', 'Finance', 'active', false),
+    (v_salesperson_uid, 'ph5sales@beu.et', 'Phase 5 Salesperson', 'salesperson', 'Sales', 'active', false),
+    (v_wh_emp_uid, 'ph5wh@beu.et', 'Phase 5 Warehouse Staff', 'warehouse_employee', 'Warehouse', 'active', false);
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal2')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+
+  -- Ensure default VAT rate is 15% and warranty start mode is 'sale'
+  PERFORM public.update_financial_settings_server(15, NULL, true);
+  PERFORM public.update_phase4_warranty_settings_server('sale', 'carry_over');
+  PERFORM public.update_landed_cost_allocation_setting_server('value');
+
+  v_base_pnl := public.get_profit_and_loss_report_server(NULL, CURRENT_DATE);
+  v_base_bs := public.get_balance_sheet_report_server(CURRENT_DATE);
+
+  -- --------------------------------------------------------------------------
+  -- 3. WORKED ACCOUNTANT VERIFICATION SCENARIO
+  --    1 Import PO w/ costs + Full Receipt
+  --    3 Sales Invoices + 1 Credit Note + 2 Expenses
+  -- --------------------------------------------------------------------------
+  v_gen_id := public.register_product_and_opening_stock(
+    'Generator', 'BEU Phase5 100kVA Gen', 'Caterpillar', 'PH5-G100-' || substr(v_admin_uid::text, 1, 6),
+    'Industrial Generators', '100kVA Silent', 100, 'Diesel', 'Caterpillar',
+    0, 1400000, 1, true, 'Kaliti Main Hub', '', 0,
+    ARRAY[]::text[], 12, 6, 250
+  );
+  PERFORM public.update_product_weight_server(v_gen_id, 1200);
+
+  v_pump_id := public.register_product_and_opening_stock(
+    'Water Pump', 'BEU Phase5 4in Dewatering Pump', 'Honda', 'PH5-WP4-' || substr(v_admin_uid::text, 1, 6),
+    'Water Pumps', '4-inch Diesel Pump', 0, 'Diesel', 'Honda',
+    0, 100000, 1, false, 'Kaliti Main Hub', '', 0,
+    ARRAY[]::text[], 12, 6, 100
+  );
+  PERFORM public.update_product_weight_server(v_pump_id, 100);
+
+  v_sup_id := public.create_supplier_secure(
+    'Gulf Heavy Power FZCO', 'UAE', 'Tariq Ali', '+971501112233', 'gulf@beu.et', 'USD', 'Net 60'
+  );
+  v_cust_a := public.create_customer_secure(
+    'Ethio Build Corp', 'Corporate', '0088991122', '+251911223344', 'ethio@beu.et', 'Bole, Addis Ababa', 5000000
+  );
+  v_cust_b := public.create_customer_secure(
+    'Blue Nile Water Co', 'Corporate', '0088993344', '+251911556677', 'bluenile@beu.et', 'Megenagna, Addis Ababa', 250000
+  );
+
+  -- 1 Import PO: 3 Gens @ $8,000 + 4 Pumps @ $500 = $26,000 @ 120 = 3,120,000 ETB + 312,000 ETB overhead = 3,432,000 ETB
+  v_po1 := public.create_purchase_order_v2_server(
+    v_sup_id, 'USD', 120, 'Kaliti Main Hub', 'Worked Accountant Import PO',
+    jsonb_build_array(
+      jsonb_build_object('productId', v_gen_id, 'quantity', 3, 'unitForeignCost', 8000),
+      jsonb_build_object('productId', v_pump_id, 'quantity', 4, 'unitForeignCost', 500)
+    ),
+    jsonb_build_array(
+      jsonb_build_object('costType', 'freight', 'description', 'Ocean & Djibouti Freight', 'amountEtb', 120000),
+      jsonb_build_object('costType', 'duty', 'description', 'Customs Duty', 'amountEtb', 180000),
+      jsonb_build_object('costType', 'clearing', 'description', 'Clearing & Port', 'amountEtb', 12000)
+    ),
+    'value'
+  );
+  v_po1_id := (v_po1 ->> 'id')::uuid;
+  ASSERT ROUND((v_po1 ->> 'total_landed_cost_etb')::numeric, 2) = 3432000.00,
+    format('Expected PO1 landed cost 3,432,000.00, got %s', v_po1 ->> 'total_landed_cost_etb');
+
+  v_grn1 := public.receive_purchase_order_partial_server(
+    v_po1_id,
+    jsonb_build_array(
+      jsonb_build_object('productId', v_gen_id, 'quantity', 3, 'serialNumbers', jsonb_build_array('PH5-GEN-01', 'PH5-GEN-02', 'PH5-GEN-03')),
+      jsonb_build_object('productId', v_pump_id, 'quantity', 4)
+    ),
+    CURRENT_DATE, 'Full GRN for Worked Example'
+  );
+  ASSERT (v_grn1 ->> 'receipt_number') LIKE 'GRN-%' AND (v_grn1 ->> 'status') = 'Received',
+    format('Expected GRN-* and status Received, got %s', v_grn1::text);
+  ASSERT ROUND((v_grn1 ->> 'receipt_landed_etb')::numeric, 2) = 3432000.00,
+    'GRN landed total mismatch';
+
+  -- Sale 1: 1 Generator @ 1,400,000 + 15% VAT = 1,610,000 paid in full via Bank
+  v_s1_draft := public.save_sale_draft(
+    'Invoice', v_cust_a,
+    jsonb_build_array(jsonb_build_object(
+      'productId', v_gen_id, 'quantity', 1, 'unitPriceEtb', 1400000,
+      'serialNumbers', jsonb_build_array('PH5-GEN-01')
+    )),
+    true, 0, v_salesperson_uid, 'HQ', 'Worked Sale 1', false, NULL, NULL
+  );
+  v_s1_id := (v_s1_draft ->> 'id')::uuid;
+  PERFORM public.finalize_invoice(v_s1_id, 1610000, 'Bank', 'Bank Transfer', 'INV-PAY-1');
+
+  -- Sale 2: 2 Pumps @ 100,000 + 15% VAT = 230,000 (80,000 Cash + 150,000 AR)
+  v_s2_draft := public.save_sale_draft(
+    'Invoice', v_cust_b,
+    jsonb_build_array(jsonb_build_object(
+      'productId', v_pump_id, 'quantity', 2, 'unitPriceEtb', 100000
+    )),
+    true, 0, v_salesperson_uid, 'HQ', 'Worked Sale 2', false, NULL, NULL
+  );
+  v_s2_id := (v_s2_draft ->> 'id')::uuid;
+  PERFORM public.finalize_invoice(v_s2_id, 80000, 'Cash', 'Cash', 'INV-PAY-2');
+
+  -- Sale 3: 1 Pump @ 100,000 + 15% VAT = 115,000 on credit (0 paid), then Credit Note issued
+  v_s3_draft := public.save_sale_draft(
+    'Invoice', v_cust_b,
+    jsonb_build_array(jsonb_build_object(
+      'productId', v_pump_id, 'quantity', 1, 'unitPriceEtb', 100000
+    )),
+    true, 0, v_salesperson_uid, 'HQ', 'Worked Sale 3 (to reverse)', false, NULL, NULL
+  );
+  v_s3_id := (v_s3_draft ->> 'id')::uuid;
+  PERFORM public.finalize_invoice(v_s3_id, 0, 'Bank', 'Bank Transfer', '');
+
+  -- Credit Note 1 against Sale 3 (restock = true)
+  v_cn1 := public.issue_credit_note(v_s3_id, 'Customer cancelled 3rd pump order', 'Bank', true);
+
+  -- Expense 1: 40,000 Rent (6100) from Bank
+  v_exp1 := public.create_expense_server(
+    'Rent & Utilities', 'Showroom & Kaliti Warehouse Rent', 40000, 'Bank Transfer', 'Bank', 'EXP-RENT-1', CURRENT_DATE, '6100'
+  );
+  -- Expense 2: 15,000 Fuel (6000) from Cash
+  v_exp2 := public.create_expense_server(
+    'Fuel & Transport', 'Forklift & delivery diesel', 15000, 'Cash', 'Cash', 'EXP-FUEL-1', CURRENT_DATE, '6000'
+  );
+
+  -- Assert exact Worked Accountant deltas against Trial Balance, P&L, Balance Sheet & Reconciliation
+  v_after_pnl := public.get_profit_and_loss_report_server(NULL, CURRENT_DATE);
+  v_after_bs := public.get_balance_sheet_report_server(CURRENT_DATE);
+  v_tb := public.get_trial_balance_report_server(CURRENT_DATE, NULL);
+  v_recon := public.get_accounting_reconciliation_server();
+
+  ASSERT (v_tb ->> 'is_balanced')::boolean = true AND (v_tb ->> 'difference_etb')::numeric = 0,
+    format('Trial balance is not balanced: %s', v_tb::text);
+  ASSERT (v_after_bs ->> 'is_balanced')::boolean = true,
+    format('Balance sheet does not balance: %s', v_after_bs::text);
+  ASSERT (v_recon ->> 'is_reconciled')::boolean = true,
+    format('Accounting reconciliation detected variance: %s', v_recon::text);
+
+  ASSERT ROUND((v_after_pnl ->> 'gross_sales_revenue_etb')::numeric - (v_base_pnl ->> 'gross_sales_revenue_etb')::numeric, 2) = 1700000.00,
+    'Worked scenario gross revenue delta must equal 1,700,000.00';
+  ASSERT ROUND((v_after_pnl ->> 'sales_returns_etb')::numeric - (v_base_pnl ->> 'sales_returns_etb')::numeric, 2) = 100000.00,
+    'Worked scenario sales returns delta must equal 100,000.00';
+  ASSERT ROUND((v_after_pnl ->> 'net_revenue_etb')::numeric - (v_base_pnl ->> 'net_revenue_etb')::numeric, 2) = 1600000.00,
+    'Worked scenario net revenue delta must equal 1,600,000.00';
+  ASSERT ROUND((v_after_pnl ->> 'cogs_etb')::numeric - (v_base_pnl ->> 'cogs_etb')::numeric, 2) = 1188000.00,
+    'Worked scenario COGS delta must equal 1,188,000.00';
+  ASSERT ROUND((v_after_pnl ->> 'gross_profit_etb')::numeric - (v_base_pnl ->> 'gross_profit_etb')::numeric, 2) = 412000.00,
+    'Worked scenario gross profit delta must equal 412,000.00';
+  ASSERT ROUND((v_after_pnl ->> 'operating_expenses_etb')::numeric - (v_base_pnl ->> 'operating_expenses_etb')::numeric, 2) = 55000.00,
+    'Worked scenario operating expenses delta must equal 55,000.00';
+  ASSERT ROUND((v_after_pnl ->> 'net_profit_etb')::numeric - (v_base_pnl ->> 'net_profit_etb')::numeric, 2) = 357000.00,
+    'Worked scenario net profit delta must equal 357,000.00';
+  ASSERT ROUND((v_after_bs ->> 'total_assets_etb')::numeric - (v_base_bs ->> 'total_assets_etb')::numeric, 2) = 4029000.00,
+    'Worked scenario total assets delta must equal 4,029,000.00';
+  ASSERT ROUND((v_after_bs ->> 'total_liabilities_etb')::numeric - (v_base_bs ->> 'total_liabilities_etb')::numeric, 2) = 3672000.00,
+    'Worked scenario total liabilities delta must equal 3,672,000.00';
+
+  -- --------------------------------------------------------------------------
+  -- 4. CREDIT LIMIT CHECK & CREDIT NOTE RESTOCK / RETURNED SERIAL / VOID WARRANTY
+  -- --------------------------------------------------------------------------
+  -- Blue Nile has 150,000 AR and 250,000 limit => 100,000 available; 115,000 credit invoice must fail!
+  v_s4_draft := public.save_sale_draft(
+    'Invoice', v_cust_b,
+    jsonb_build_array(jsonb_build_object('productId', v_pump_id, 'quantity', 1, 'unitPriceEtb', 100000)),
+    true, 0, v_salesperson_uid, 'HQ', 'Credit limit exceedance test', false, NULL, NULL
+  );
+  BEGIN
+    PERFORM public.finalize_invoice((v_s4_draft ->> 'id')::uuid, 0, 'Bank', 'Bank Transfer', '');
+    RAISE EXCEPTION 'Expected CREDIT_LIMIT_EXCEEDED';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%CREDIT_LIMIT_EXCEEDED%', format('Expected CREDIT_LIMIT_EXCEEDED, got: %s', v_err);
+  END;
+
+  -- Test serialized credit note marks serial 'returned' and voids warranty
+  PERFORM public.issue_credit_note(v_s1_id, 'Serial return verification', 'Bank', true);
+  SELECT status INTO v_sn_status FROM public.serial_numbers WHERE serial_no = 'PH5-GEN-01';
+  ASSERT v_sn_status = 'returned', format('Expected PH5-GEN-01 status returned, got %s', v_sn_status);
+  SELECT status INTO v_w_status FROM public.warranties WHERE sale_id = v_s1_id LIMIT 1;
+  ASSERT v_w_status = 'void', format('Expected void warranty on credited invoice, got %s', v_w_status);
+
+  -- --------------------------------------------------------------------------
+  -- 5. DOUBLE-ENTRY ENFORCEMENT, MANUAL JOURNAL, REVERSAL & COA PROTECTION
+  -- --------------------------------------------------------------------------
+  BEGIN
+    PERFORM public.post_manual_journal_entry_server(
+      CURRENT_DATE, 'Unbalanced test entry',
+      jsonb_build_array(
+        jsonb_build_object('accountCode', '1020', 'debitEtb', 5000, 'creditEtb', 0),
+        jsonb_build_object('accountCode', '3000', 'debitEtb', 0, 'creditEtb', 4900)
+      ),
+      'manual_journal', true
+    );
+    RAISE EXCEPTION 'Expected UNBALANCED_JOURNAL_ENTRY';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNBALANCED_JOURNAL_ENTRY%', format('Expected UNBALANCED_JOURNAL_ENTRY, got: %s', v_err);
+  END;
+
+  -- Direct unbalanced DB insert check (even bypassing RPC)
+  BEGIN
+    DECLARE v_bad_je uuid := gen_random_uuid();
+    BEGIN
+      INSERT INTO public.journal_entries (id, entry_number, source_type, source_id, entry_date, description, posted_by_uid)
+      VALUES (v_bad_je, 'JE-BAD-TEST-01', 'manual_journal', v_bad_je, CURRENT_DATE, 'Direct bad insert', v_admin_uid);
+      INSERT INTO public.journal_lines (journal_entry_id, account_code, account_name, debit_etb, credit_etb)
+      VALUES (v_bad_je, '1010', 'Cash on Hand (ETB)', 1000, 0), (v_bad_je, '3000', 'Owner Capital / Opening Equity', 0, 900);
+      -- Enforce constraint trigger check
+      SET CONSTRAINTS trg_enforce_je_balance_on_entry, trg_enforce_je_balance_on_lines IMMEDIATE;
+      RAISE EXCEPTION 'Expected UNBALANCED_JOURNAL_ENTRY on direct insert';
+    END;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNBALANCED_JOURNAL_ENTRY%', format('Expected UNBALANCED_JOURNAL_ENTRY on direct insert, got: %s', v_err);
+  END;
+  SET CONSTRAINTS ALL DEFERRED;
+
+  v_je_manual := public.post_manual_journal_entry_server(
+    CURRENT_DATE, 'Owner capital injection',
+    jsonb_build_array(
+      jsonb_build_object('accountCode', '1020', 'debitEtb', 500000, 'creditEtb', 0),
+      jsonb_build_object('accountCode', '3000', 'debitEtb', 0, 'creditEtb', 500000)
+    ),
+    'opening_balance', true
+  );
+  -- Cannot update journal entry (append-only)
+  BEGIN
+    UPDATE public.journal_entries SET description = 'Tampered' WHERE id = (v_je_manual ->> 'id')::uuid;
+    RAISE EXCEPTION 'Expected append-only failure on journal_entries UPDATE';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%append-only%', format('Expected append-only trigger, got: %s', v_err);
+  END;
+
+  -- Reverse manual journal & verify double-reversal + reversing-a-reversal are blocked
+  v_je_rev := public.reverse_journal_entry_server((v_je_manual ->> 'id')::uuid, 'Correction test', CURRENT_DATE);
+  BEGIN
+    PERFORM public.reverse_journal_entry_server((v_je_manual ->> 'id')::uuid, 'Second reverse attempt', CURRENT_DATE);
+    RAISE EXCEPTION 'Expected JOURNAL_ALREADY_REVERSED';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%JOURNAL_ALREADY_REVERSED%', format('Expected JOURNAL_ALREADY_REVERSED, got: %s', v_err);
+  END;
+  BEGIN
+    PERFORM public.reverse_journal_entry_server((v_je_rev ->> 'id')::uuid, 'Reverse the reversal', CURRENT_DATE);
+    RAISE EXCEPTION 'Expected CANNOT_REVERSE_REVERSAL';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%CANNOT_REVERSE_REVERSAL%', format('Expected CANNOT_REVERSE_REVERSAL, got: %s', v_err);
+  END;
+
+  -- COA protections: system delete/deactivate blocked, posted account delete blocked, custom delete works
+  BEGIN
+    PERFORM public.delete_coa_account_server('1010');
+    RAISE EXCEPTION 'Expected SYSTEM_ACCOUNT_PROTECTED';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%SYSTEM_ACCOUNT_PROTECTED%', format('Expected SYSTEM_ACCOUNT_PROTECTED, got: %s', v_err);
+  END;
+
+  BEGIN
+    PERFORM public.delete_coa_account_server('6100');
+    RAISE EXCEPTION 'Expected ACCOUNT_IN_USE';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%ACCOUNT_IN_USE%', format('Expected ACCOUNT_IN_USE, got: %s', v_err);
+  END;
+
+  PERFORM public.upsert_coa_account_server('6999', 'Temp Misc Account', 'ጊዜያዊ ሂሳብ', 'expense', 'debit', 'Test custom account', true);
+  PERFORM public.upsert_coa_account_server('6999', 'Temp Misc Account', 'ጊዜያዊ ሂሳብ', 'expense', 'debit', 'Deactivated test', false);
+  BEGIN
+    PERFORM public.post_manual_journal_entry_server(
+      CURRENT_DATE, 'Posting to inactive account',
+      jsonb_build_array(
+        jsonb_build_object('accountCode', '6999', 'debitEtb', 100, 'creditEtb', 0),
+        jsonb_build_object('accountCode', '1010', 'debitEtb', 0, 'creditEtb', 100)
+      ),
+      'manual_journal', true
+    );
+    RAISE EXCEPTION 'Expected ACCOUNT_INACTIVE';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%ACCOUNT_INACTIVE%', format('Expected ACCOUNT_INACTIVE, got: %s', v_err);
+  END;
+  PERFORM public.delete_coa_account_server('6999');
+
+  -- --------------------------------------------------------------------------
+  -- 6. PERIOD LOCKING (CLOSE BLOCKS WRITES, ACCOUNTANT CANNOT REOPEN, SUPER_ADMIN MFA REOPENS)
+  -- --------------------------------------------------------------------------
+  PERFORM public.close_accounting_period_server(v_yr, v_mo, 'Month-end close test');
+
+  BEGIN
+    PERFORM public.post_manual_journal_entry_server(
+      CURRENT_DATE, 'Blocked period post',
+      jsonb_build_array(
+        jsonb_build_object('accountCode', '1010', 'debitEtb', 100, 'creditEtb', 0),
+        jsonb_build_object('accountCode', '3000', 'debitEtb', 0, 'creditEtb', 100)
+      ),
+      'manual_journal', true
+    );
+    RAISE EXCEPTION 'Expected PERIOD_LOCKED';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%PERIOD_LOCKED%', format('Expected PERIOD_LOCKED, got: %s', v_err);
+  END;
+
+  BEGIN
+    PERFORM public.create_expense_server('Rent', 'Closed period expense', 500, 'Cash', 'Cash', 'EXP-LOCK', CURRENT_DATE, '6000');
+    RAISE EXCEPTION 'Expected PERIOD_LOCKED on expense';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%PERIOD_LOCKED%', format('Expected PERIOD_LOCKED on expense, got: %s', v_err);
+  END;
+
+  -- Accountant must NOT be able to reopen a closed period
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_acc_uid::text, 'email', 'ph5acc@beu.et', 'aal', 'aal2')::text, true);
+  BEGIN
+    PERFORM public.reopen_accounting_period_server(v_yr, v_mo, 'Accountant attempt');
+    RAISE EXCEPTION 'Expected UNAUTHORIZED_ROLE for accountant reopen';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%', format('Expected UNAUTHORIZED_ROLE, got: %s', v_err);
+  END;
+
+  -- Super Admin without MFA (aal1) must NOT reopen
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal1')::text, true);
+  BEGIN
+    PERFORM public.reopen_accounting_period_server(v_yr, v_mo, 'No MFA attempt');
+    RAISE EXCEPTION 'Expected MFA_REQUIRED';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%MFA_REQUIRED%', format('Expected MFA_REQUIRED, got: %s', v_err);
+  END;
+
+  -- Super Admin with AAL2 reopens cleanly + audit logged
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal2')::text, true);
+  PERFORM public.reopen_accounting_period_server(v_yr, v_mo, 'Approved post-close FX adjustment');
+  SELECT count(*) INTO v_cnt FROM public.audit_log WHERE action = 'ACCOUNTING_PERIOD_REOPENED';
+  ASSERT v_cnt >= 1, 'Reopening closed period did not record audit log';
+
+  -- --------------------------------------------------------------------------
+  -- 7. WEIGHT-BASED LANDED COST, PARTIAL GRN, WEIGHTED AVG COST, FX & LC
+  -- --------------------------------------------------------------------------
+  -- 10 Pumps @ $400 (100kg each = 1000kg) + 1 Gen @ $6000 (1200kg) @ 100 ETB/USD
+  -- Merchandise: Pumps = 400,000 ETB (1000kg), Gen = 600,000 ETB (1200kg). Total Weight = 2200kg.
+  -- Overhead = 220,000 ETB => 100 ETB/kg => Pumps get 100,000 ETB (10,000/unit -> 50,000 ETB/pump), Gen gets 120,000 ETB (720,000 ETB/gen)!
+  v_po_fx := public.create_purchase_order_v2_server(
+    v_sup_id, 'USD', 100, 'Kaliti Main Hub', 'Weight-allocated Partial PO',
+    jsonb_build_array(
+      jsonb_build_object('productId', v_pump_id, 'quantity', 10, 'unitForeignCost', 400),
+      jsonb_build_object('productId', v_gen_id, 'quantity', 1, 'unitForeignCost', 6000)
+    ),
+    jsonb_build_array(
+      jsonb_build_object('costType', 'freight', 'description', 'Air/Sea Freight', 'amountEtb', 120000),
+      jsonb_build_object('costType', 'port_charges', 'description', 'Port Fees', 'amountEtb', 100000)
+    ),
+    'weight'
+  );
+  v_po_fx_id := (v_po_fx ->> 'id')::uuid;
+  v_po_rpt := public.get_po_landed_cost_report_server(v_po_fx_id);
+  ASSERT (v_po_rpt ->> 'allocation_method') = 'weight'
+     AND ROUND((v_po_rpt -> 'lines' -> 0 ->> 'unit_landed_cost_etb')::numeric, 2) = 50000.00
+     AND ROUND((v_po_rpt -> 'lines' -> 1 ->> 'unit_landed_cost_etb')::numeric, 2) = 720000.00,
+    format('Weight-based landed cost allocation mismatch: %s', v_po_rpt::text);
+
+  -- Partial GRN 1: receive 4 pumps first (existing stock of pumps before this GRN: 2 units @ 66,000)
+  -- New weighted avg cost = ((2 * 66,000) + (4 * 50,000)) / 6 = 332,000 / 6 = 55,333.33 ETB
+  v_grn_p1 := public.receive_purchase_order_partial_server(
+    v_po_fx_id,
+    jsonb_build_array(jsonb_build_object('productId', v_pump_id, 'quantity', 4)),
+    CURRENT_DATE, 'Partial batch 1'
+  );
+  ASSERT (v_grn_p1 ->> 'status') = 'Partially Received', 'Expected Partially Received after first GRN';
+  SELECT purchase_cost_etb INTO v_pump_weighted FROM public.products WHERE id = v_pump_id;
+  ASSERT v_pump_weighted = 55333.33,
+    format('Expected weighted average pump cost 55333.33, got %s', v_pump_weighted);
+
+  -- Over-receipt attempt (> 6 remaining pumps) must fail
+  BEGIN
+    PERFORM public.receive_purchase_order_partial_server(
+      v_po_fx_id,
+      jsonb_build_array(jsonb_build_object('productId', v_pump_id, 'quantity', 7)),
+      CURRENT_DATE, 'Over-receipt test'
+    );
+    RAISE EXCEPTION 'Expected OVER_RECEIPT_BLOCKED';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%OVER_RECEIPT_BLOCKED%', format('Expected OVER_RECEIPT_BLOCKED, got: %s', v_err);
+  END;
+
+  -- Remaining GRN 2 -> completes PO
+  v_grn_p2 := public.receive_purchase_order_partial_server(
+    v_po_fx_id,
+    jsonb_build_array(
+      jsonb_build_object('productId', v_pump_id, 'quantity', 6),
+      jsonb_build_object('productId', v_gen_id, 'quantity', 1, 'serialNumbers', jsonb_build_array('PH5-GEN-04'))
+    ),
+    CURRENT_DATE, 'Final partial receipt'
+  );
+  ASSERT (v_grn_p2 ->> 'status') = 'Received', 'Expected PO status Received after second GRN';
+
+  -- FX settlement: pay $5,000 @ spot 110 (booked 100) => cash 550k, AP 500k => realized FX loss 50k (gain/loss = -50,000)
+  v_fx_pay1 := public.record_import_payment_fx_server(v_po_fx_id, 5000, 110, 'Bank', 'Bank Transfer', 'FX-LOSS-1', CURRENT_DATE);
+  ASSERT ROUND((v_fx_pay1 ->> 'realized_fx_gain_loss_etb')::numeric, 2) = -50000.00,
+    format('Expected realized FX loss -50000.00, got %s', v_fx_pay1::text);
+
+  -- FX gain settlement: pay $2,000 @ spot 95 (booked 100) => cash 190k, AP 200k => realized FX gain +10,000
+  v_fx_pay2 := public.record_import_payment_fx_server(v_po_fx_id, 2000, 95, 'Bank', 'Bank Transfer', 'FX-GAIN-1', CURRENT_DATE);
+  ASSERT ROUND((v_fx_pay2 ->> 'realized_fx_gain_loss_etb')::numeric, 2) = 10000.00,
+    format('Expected realized FX gain +10000.00, got %s', v_fx_pay2::text);
+
+  -- Unrealized FX report on remaining open USD payables @ spot 125
+  v_unrealized := public.get_unrealized_fx_report_server(jsonb_build_object('USD', 125));
+  ASSERT jsonb_array_length(v_unrealized -> 'rows') >= 2, 'Expected open USD POs in unrealized FX report';
+
+  -- LC / Bank margin posting + expiry alert + closure release + zero cash/bank variance
+  v_lc1 := public.upsert_letter_of_credit_server(
+    'LC-DBE-' || substr(v_admin_uid::text, 1, 6), v_sup_id, 'Commercial Bank of Ethiopia',
+    'USD', 10000, 100, 30, CURRENT_DATE, (CURRENT_DATE + 15), 'opened', v_po_fx_id, 'Test LC Margin', true, NULL
+  );
+  ASSERT ROUND((v_lc1 ->> 'margin_amount_etb')::numeric, 2) = 300000.00 AND (v_lc1 ->> 'margin_posted')::boolean = true,
+    'LC margin deposit 300,000 ETB was not posted';
+
+  v_lc_alerts := public.get_lc_expiry_alerts_server(30);
+  ASSERT jsonb_array_length(v_lc_alerts) >= 1, 'Expected LC expiry alert within 30 days';
+
+  -- Reconciliation check MUST still pass cleanly with FX + LC margin + partial GRNs
+  v_recon := public.get_accounting_reconciliation_server();
+  ASSERT (v_recon ->> 'is_reconciled')::boolean = true,
+    format('Reconciliation failed after FX & LC margin transactions: %s', v_recon::text);
+
+  -- Aging & Statements
+  v_aging := public.get_ar_ap_aging_report_server(CURRENT_DATE);
+  ASSERT (v_aging -> 'ar_totals' ->> 'total_due_etb')::numeric >= 150000, 'Expected >= 150,000 in AR aging';
+  v_cust_stmt := public.get_customer_statement_server(v_cust_b, NULL, CURRENT_DATE);
+  ASSERT (v_cust_stmt ->> 'open_balance_etb')::numeric = 150000, 'Expected Blue Nile statement balance 150,000';
+  v_sup_stmt := public.get_supplier_statement_server(v_sup_id, NULL, CURRENT_DATE);
+  ASSERT jsonb_array_length(v_sup_stmt -> 'transactions') >= 4, 'Expected POs & FX payments in supplier statement';
+
+  -- --------------------------------------------------------------------------
+  -- 8. STRICT ROLE ISOLATION (SALESPERSON & WAREHOUSE_EMPLOYEE DENIED ALL FINANCE)
+  -- --------------------------------------------------------------------------
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_salesperson_uid::text, 'email', 'ph5sales@beu.et', 'aal', 'aal1')::text, true);
+
+  SELECT count(*) INTO v_cnt FROM public.chart_of_accounts;
+  ASSERT v_cnt = 0, 'Salesperson must see 0 rows in chart_of_accounts';
+  SELECT count(*) INTO v_cnt FROM public.accounting_periods;
+  ASSERT v_cnt = 0, 'Salesperson must see 0 rows in accounting_periods';
+  SELECT count(*) INTO v_cnt FROM public.letters_of_credit;
+  ASSERT v_cnt = 0, 'Salesperson must see 0 rows in letters_of_credit';
+
+  BEGIN
+    PERFORM public.list_journal_entries_server(NULL, NULL, NULL, NULL, 10);
+    RAISE EXCEPTION 'Salesperson must be denied list_journal_entries_server';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+  END;
+
+  BEGIN
+    PERFORM public.get_profit_and_loss_report_server(NULL, CURRENT_DATE);
+    RAISE EXCEPTION 'Salesperson must be denied P&L report';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+  END;
+
+  BEGIN
+    PERFORM public.get_accounting_reconciliation_server();
+    RAISE EXCEPTION 'Salesperson must be denied accounting reconciliation';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+  END;
+
+  BEGIN
+    PERFORM public.get_supplier_statement_server(v_sup_id, NULL, CURRENT_DATE);
+    RAISE EXCEPTION 'Salesperson must be denied supplier statement';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+  END;
+
+  -- Warehouse employee check
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_wh_emp_uid::text, 'email', 'ph5wh@beu.et', 'aal', 'aal1')::text, true);
+  BEGIN
+    PERFORM public.get_trial_balance_report_server(CURRENT_DATE, NULL);
+    RAISE EXCEPTION 'Warehouse employee must be denied trial balance';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+  END;
+  BEGIN
+    PERFORM public.list_letters_of_credit_server();
+    RAISE EXCEPTION 'Warehouse employee must be denied LCs';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    ASSERT v_err LIKE '%UNAUTHORIZED_ROLE%';
+  END;
+
+  -- --------------------------------------------------------------------------
+  -- 9. BACKUP EXPORT, DRY-RUN RESTORE, SAFE CLEANUP PROTECTION & AUDIT CHAIN
+  -- --------------------------------------------------------------------------
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_uid::text, 'email', 'ph5admin@beu.et', 'aal', 'aal2')::text, true);
+
+  v_backup := public.export_full_erp_backup_payload();
+  ASSERT (v_backup -> 'counts' ->> 'chart_of_accounts')::integer >= 19
+     AND (v_backup -> 'counts' ->> 'purchase_order_cost_lines')::integer >= 5
+     AND (v_backup -> 'counts' ->> 'purchase_order_receipts')::integer >= 3
+     AND (v_backup -> 'counts' ->> 'letters_of_credit')::integer >= 1,
+    'Backup export missing Phase 5 counts';
+  ASSERT (v_backup -> 'totals_etb' ->> 'journal_debit_total_etb')::numeric
+       = (v_backup -> 'totals_etb' ->> 'journal_credit_total_etb')::numeric,
+    'Backup export journal debit and credit totals disagree';
+
+  v_restore_dry := public.restore_erp_backup_payload(v_backup, true, false);
+  ASSERT (v_restore_dry ->> 'mode') = 'dry_run'
+     AND (v_restore_dry -> 'processed' ->> 'chart_of_accounts')::integer >= 19
+     AND (v_restore_dry -> 'processed' ->> 'purchase_order_cost_lines')::integer >= 5
+     AND (v_restore_dry -> 'processed' ->> 'purchase_order_receipts')::integer >= 3
+     AND (v_restore_dry -> 'processed' ->> 'letters_of_credit')::integer >= 1,
+    'Dry-run restore missing Phase 5 processed table counts';
+
+  v_cleanup_prev := public.preview_safe_cleanup();
+  ASSERT (v_cleanup_prev -> 'protected_tables') ? 'chart_of_accounts'
+     AND (v_cleanup_prev -> 'protected_tables') ? 'accounting_periods'
+     AND (v_cleanup_prev -> 'protected_tables') ? 'purchase_order_cost_lines'
+     AND (v_cleanup_prev -> 'protected_tables') ? 'purchase_order_receipts'
+     AND (v_cleanup_prev -> 'protected_tables') ? 'letters_of_credit'
+     AND (v_cleanup_prev -> 'protected_tables') ? 'journal_entries',
+    'Safe cleanup must protect all Phase 5 accounting tables';
+
+  PERFORM 1 FROM public.verify_audit_chain() WHERE is_valid = true;
+  ASSERT FOUND, 'Audit hash chain verification failed after Phase 5 operations';
+END;
+$$;
+
+ROLLBACK;

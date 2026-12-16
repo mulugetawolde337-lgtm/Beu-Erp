@@ -44,6 +44,7 @@ interface ProductFormModalProps {
       | 'defaultWarrantyMonths'
       | 'serviceIntervalMonths'
       | 'serviceIntervalHours'
+      | 'weightKg'
     >,
   ) => Promise<void>;
 }
@@ -124,6 +125,9 @@ export function ProductFormModal({
     editingProduct?.serviceIntervalHours != null
       ? String(editingProduct.serviceIntervalHours)
       : '',
+  );
+  const [weightKg, setWeightKg] = useState(
+    editingProduct?.weightKg != null ? String(editingProduct.weightKg) : '0',
   );
   const [serialsRaw, setSerialsRaw] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +223,8 @@ export function ProductFormModal({
         ? Math.max(1, Math.trunc(Number(serviceIntervalHours) || 0))
         : null;
 
+    const weightVal = Math.max(0, Number(weightKg) || 0);
+
     setSubmitting(true);
     try {
       if (isEditing && editingProduct) {
@@ -239,6 +245,7 @@ export function ProductFormModal({
           defaultWarrantyMonths: warrantyMo,
           serviceIntervalMonths: srvMo,
           serviceIntervalHours: srvHrs,
+          weightKg: weightVal,
         });
       } else {
         await onSubmitNew({
@@ -262,6 +269,7 @@ export function ProductFormModal({
           defaultWarrantyMonths: warrantyMo,
           serviceIntervalMonths: srvMo,
           serviceIntervalHours: srvHrs,
+          weightKg: weightVal,
         });
       }
       onClose();
@@ -599,6 +607,21 @@ export function ProductFormModal({
                 placeholder="e.g. 250"
                 value={serviceIntervalHours}
                 onChange={(e) => setServiceIntervalHours(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="prod-weight-kg" className="block text-xs font-semibold text-[#0B0C0E] mb-1">
+                {t(language, 'fieldWeightKg')}
+              </label>
+              <input
+                id="prod-weight-kg"
+                type="number"
+                min="0"
+                step="0.1"
+                value={weightKg}
+                onChange={(e) => setWeightKg(e.target.value)}
                 className="w-full px-3 py-2 text-sm font-mono border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
               />
             </div>

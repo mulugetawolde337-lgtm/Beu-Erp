@@ -856,6 +856,7 @@ export interface RegisterProductPayload {
   imageUrl: string;
   isSerialized: boolean;
   serialNumbers: string[];
+  weightKg?: number;
   defaultWarrantyMonths?: number;
   serviceIntervalMonths?: number | null;
   serviceIntervalHours?: number | null;

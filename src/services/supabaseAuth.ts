@@ -192,7 +192,7 @@ export async function fetchSupabaseCompanyAndSettings(): Promise<{
     supabase
       .from('settings')
       .select(
-        'vat_rate_percent, quote_expiry_hours, max_unapproved_discount_percent, period_lock_before, last_backup_at, backup_public_key_pem, warranty_start_mode, warranty_replacement_mode, updated_by_uid, updated_at',
+        'vat_rate_percent, quote_expiry_hours, max_unapproved_discount_percent, period_lock_before, last_backup_at, backup_public_key_pem, warranty_start_mode, warranty_replacement_mode, landed_cost_allocation_method, updated_by_uid, updated_at',
       )
       .limit(1)
       .maybeSingle(),
@@ -226,6 +226,7 @@ export async function fetchSupabaseCompanyAndSettings(): Promise<{
     backupPublicKeyPem: settingsRow?.backup_public_key_pem ? String(settingsRow.backup_public_key_pem) : undefined,
     warrantyStartMode: settingsRow?.warranty_start_mode === 'delivery' ? 'delivery' : 'sale',
     warrantyReplacementMode: settingsRow?.warranty_replacement_mode === 'restart' ? 'restart' : 'carry_over',
+    landedCostAllocationMethod: settingsRow?.landed_cost_allocation_method === 'weight' ? 'weight' : 'value',
     updatedByUid: settingsRow?.updated_by_uid ? String(settingsRow.updated_by_uid) : undefined,
     updatedAt: String(settingsRow?.updated_at ?? new Date().toISOString()),
   };
