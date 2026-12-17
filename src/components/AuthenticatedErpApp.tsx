@@ -72,6 +72,7 @@ import {
   applyLocalRecordImportPayment,
   applyLocalRecordSalePayment,
   applyLocalResetEmployeeAccess,
+  applyLocalSeedSampleCompany,
   applyLocalSeedStarterCatalog,
   applyLocalStockOperation,
   applyLocalUpdateEmployee,
@@ -1453,12 +1454,32 @@ export default function AuthenticatedErpApp({
   };
 
   const runSeedSampleCompany = async (rethrow = false) => {
-    if (
-      !userProfile ||
-      userProfile.role !== UserRole.SUPER_ADMIN ||
-      isLocalModeRef.current ||
-      !supabaseEnabled
-    ) {
+    if (!userProfile || userProfile.role !== UserRole.SUPER_ADMIN) {
+      return;
+    }
+    if (isLocalModeRef.current) {
+      setSeeding(true);
+      setSampleSeedNotice(null);
+      setSampleSeedError(null);
+      try {
+        let wasSeeded = false;
+        await persistLocalWorkspaceMutation((ws) => {
+          const res = applyLocalSeedSampleCompany(ws, userProfile);
+          wasSeeded = res.seeded;
+          return res.workspace;
+        });
+        setSampleSeedNotice(
+          t(language, wasSeeded ? 'sampleCompanyLoadedNotice' : 'sampleCompanyAlreadyLoaded'),
+        );
+      } catch (err) {
+        setSampleSeedError(formatPhase2Error(err, language));
+        if (rethrow) throw err;
+      } finally {
+        setSeeding(false);
+      }
+      return;
+    }
+    if (!supabaseEnabled) {
       return;
     }
     setSeeding(true);
@@ -2605,7 +2626,7 @@ export default function AuthenticatedErpApp({
                   }}
                   onNavigate={handleSelectView}
                   canSeedSampleCompany={
-                    userProfile.role === UserRole.SUPER_ADMIN && supabaseEnabled && !isLocalMode
+                    userProfile.role === UserRole.SUPER_ADMIN && (isLocalMode || supabaseEnabled)
                   }
                   seedingSample={seeding}
                   sampleNotice={sampleSeedNotice}
@@ -2640,7 +2661,7 @@ export default function AuthenticatedErpApp({
                   seeding={seeding}
                   onSeedCatalog={handleSeedCatalog}
                   canSeedSampleCompany={
-                    userProfile.role === UserRole.SUPER_ADMIN && supabaseEnabled && !isLocalMode
+                    userProfile.role === UserRole.SUPER_ADMIN && (isLocalMode || supabaseEnabled)
                   }
                   onSeedSampleCompany={() => void handleSeedSampleCompany()}
                   onOpenRegisterProduct={() => {

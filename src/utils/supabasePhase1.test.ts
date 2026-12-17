@@ -206,8 +206,11 @@ test('Cloud sample company seeder imports all stock via PO receipts with zero un
   );
   assert.match(seedSrc, /quantityOnHand:\s*0/);
   assert.match(seedSrc, /createPurchaseOrderV2Supabase/);
+  assert.match(seedSrc, /advanceImportOrderStatusSupabase/);
   assert.match(seedSrc, /receivePurchaseOrderPartialSupabase/);
+  assert.match(seedSrc, /recordImportPaymentFxSupabase/);
   assert.match(seedSrc, /finalizeInvoiceSupabase/);
+  assert.match(seedSrc, /issueCreditNoteSupabase/);
   assert.match(seedSrc, /confirmDeliveryNoteSupabase/);
   assert.match(seedSrc, /recordServiceSupabase/);
   assert.match(seedSrc, /resolveWarrantyClaimSupabase/);

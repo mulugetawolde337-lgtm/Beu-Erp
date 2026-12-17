@@ -1214,6 +1214,769 @@ export function applyLocalSeedStarterCatalog(
   };
 }
 
+function shiftIsoTimestamp(baseIso: string, offsetDays: number): string {
+  const baseMs = Date.parse(baseIso);
+  const d = new Date(Number.isFinite(baseMs) ? baseMs : Date.now());
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString();
+}
+
+function shiftIsoToPreviousMonthDay(baseIso: string, preferredDay: number): string {
+  const baseMs = Date.parse(baseIso);
+  const now = new Date(Number.isFinite(baseMs) ? baseMs : Date.now());
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const todayDay = now.getUTCDate();
+  const lastDayPrev = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const day = Math.max(1, Math.min(preferredDay, Math.min(todayDay, lastDayPrev)));
+  return new Date(Date.UTC(y, m - 1, day, 10, 0, 0)).toISOString();
+}
+
+function shiftIsoToCurrentMonthDay(baseIso: string, offsetDaysFallback: number): string {
+  const baseMs = Date.parse(baseIso);
+  const now = new Date(Number.isFinite(baseMs) ? baseMs : Date.now());
+  const candidate = new Date(now.getTime() + offsetDaysFallback * 86_400_000);
+  if (
+    candidate.getUTCFullYear() === now.getUTCFullYear() &&
+    candidate.getUTCMonth() === now.getUTCMonth()
+  ) {
+    return candidate.toISOString();
+  }
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 9, 30, 0)).toISOString();
+}
+
+/**
+ * Seeds a complete active-company dataset in Local/Offline mode so Owner Dashboard KPIs,
+ * multi-period profit & loss comparisons, overdue receivables, discount approvals, low-stock
+ * alerts, imports, expenses, and "Who did what" activity work out of the box offline.
+ */
+export function applyLocalSeedSampleCompany(
+  workspace: LocalWorkspaceData,
+  actor: UserProfile,
+  now = new Date().toISOString(),
+): { workspace: LocalWorkspaceData; seeded: boolean } {
+  if ((workspace.sales?.length ?? 0) > 0 || (workspace.importOrders?.length ?? 0) > 0) {
+    return { workspace, seeded: false };
+  }
+
+  let next = applyLocalSeedStarterCatalog(workspace, actor, now).workspace;
+
+  // Ensure every product has ample serials / starting context cleanly via existing helpers
+  const todayTs = now;
+  const minus1Ts = shiftIsoToCurrentMonthDay(now, -1);
+  const minus2Ts = shiftIsoToCurrentMonthDay(now, -2);
+  const minus3Ts = shiftIsoToCurrentMonthDay(now, -3);
+  const minus4Ts = shiftIsoToCurrentMonthDay(now, -4);
+  const minus10Ts = shiftIsoTimestamp(now, -10);
+  const overdueTs = shiftIsoTimestamp(now, -38);
+  const prevMonthDay1 = shiftIsoToPreviousMonthDay(now, 1);
+  const prevMonthDay2 = shiftIsoToPreviousMonthDay(now, 2);
+  const prevMonthDay3 = shiftIsoToPreviousMonthDay(now, 3);
+
+  // Add a virtual salesperson attribution actor in audit/sales if none exists
+  const salesUser =
+    next.users.find((u) => u.role === UserRole.SALESPERSON && u.isActive) ??
+    ({
+      uid: 'local-sales-hanna',
+      email: 'hanna@beu-erp.local',
+      displayName: 'Hanna Tesfaye',
+      role: UserRole.SALESPERSON,
+      department: 'Commercial Sales',
+      isActive: true,
+      mustChangePassword: false,
+      preferredLanguage: 'am',
+      createdAt: minus10Ts,
+      updatedAt: minus10Ts,
+    } as UserProfile);
+
+  // 1. Suppliers
+  next = applyLocalCreateSupplier(
+    next,
+    actor,
+    {
+      name: 'Perkins Power Systems UK Ltd',
+      country: 'United Kingdom',
+      contactPerson: 'Arthur Pendelton',
+      phone: '+442079460192',
+      email: 'exports@perkinspower-demo.co.uk',
+      currency: 'USD',
+      paymentTerms: 'LC 90 Days / 30% Margin',
+    },
+    minus10Ts,
+  );
+  next = applyLocalCreateSupplier(
+    next,
+    actor,
+    {
+      name: 'Pedrollo & Yanmar Fluid Group',
+      country: 'Italy',
+      contactPerson: 'Marco Bellini',
+      phone: '+390456136311',
+      email: 'orders@pedrollofluid-demo.it',
+      currency: 'EUR',
+      paymentTerms: 'CAD / TT 30 Days',
+    },
+    minus10Ts,
+  );
+  next = applyLocalCreateSupplier(
+    next,
+    actor,
+    {
+      name: 'Grundfos Solar Water Solutions',
+      country: 'Germany',
+      contactPerson: 'Helena Weber',
+      phone: '+4921192960',
+      email: 'africa-desk@grundfos-demo.de',
+      currency: 'EUR',
+      paymentTerms: 'Wire Transfer 30 Days',
+    },
+    minus10Ts,
+  );
+
+  const supPerkins = (next.suppliers ?? []).find((s) => s.name.includes('Perkins'))!;
+  const supPedrollo = (next.suppliers ?? []).find((s) => s.name.includes('Pedrollo'))!;
+  const supGrundfos = (next.suppliers ?? []).find((s) => s.name.includes('Grundfos'))!;
+
+  const p250 = next.products.find((p) => p.modelNumber === 'BEU-P250S')!;
+  const p100 = next.products.find((p) => p.modelNumber === 'BEU-S100SC')!;
+  const p30 = next.products.find((p) => p.modelNumber === 'BEU-V30E')!;
+  const p15 = next.products.find((p) => p.modelNumber === 'BEU-FP15')!;
+  const p60 = next.products.find((p) => p.modelNumber === 'BEU-DG60H')!;
+  const pWP30 = next.products.find((p) => p.modelNumber === 'BEU-WP30D')!;
+  const pWSP75 = next.products.find((p) => p.modelNumber === 'BEU-WSP75')!;
+
+  // 2. Import Orders (1 Received, 1 Customs Clearance, 1 Ordered)
+  next = applyLocalCreateImportOrder(
+    next,
+    actor,
+    {
+      supplierId: supPerkins.id,
+      currency: 'USD',
+      exchangeRateToEtb: 122.5,
+      freightCostEtb: 420000,
+      customsDutyEtb: 680000,
+      otherCostsEtb: 195000,
+      warehouseLocation: 'Addis Ababa Main Hub (Kaliti)',
+      notes: 'Q4 Core Power & Irrigation Import Shipment',
+      items: [
+        { productId: p250.id, quantity: 2, unitForeignCost: 35500 },
+        { productId: pWP30.id, quantity: 2, unitForeignCost: 4800 },
+      ],
+    },
+    minus10Ts,
+  );
+  const po1 = (next.importOrders ?? [])[0];
+  next = applyLocalReceiveImportOrder(
+    next,
+    actor,
+    po1.id,
+    {
+      [p250.id]: ['SN-BEU-250-101', 'SN-BEU-250-102'],
+      [pWP30.id]: ['SN-BEU-WP30-101', 'SN-BEU-WP30-102'],
+    },
+    minus10Ts,
+  );
+  next = applyLocalRecordImportPayment(
+    next,
+    actor,
+    po1.id,
+    3800000,
+    'Bank',
+    'CBE-FX-TT-101',
+    minus3Ts,
+  );
+
+  next = applyLocalCreateImportOrder(
+    next,
+    actor,
+    {
+      supplierId: supPedrollo.id,
+      currency: 'EUR',
+      exchangeRateToEtb: 131.0,
+      freightCostEtb: 210000,
+      customsDutyEtb: 340000,
+      otherCostsEtb: 95000,
+      warehouseLocation: 'Bole Showroom & Staging',
+      notes: '30 kVA Enclosed & Portable Replenishment (At Modjo Customs)',
+      items: [
+        { productId: p30.id, quantity: 2, unitForeignCost: 5900 },
+        { productId: p15.id, quantity: 3, unitForeignCost: 2800 },
+      ],
+    },
+    minus4Ts,
+  );
+  const po2 = (next.importOrders ?? [])[0];
+  next = applyLocalAdvanceImportStatus(next, actor, po2.id, 'Customs Clearance', minus2Ts);
+
+  next = applyLocalCreateImportOrder(
+    next,
+    actor,
+    {
+      supplierId: supGrundfos.id,
+      currency: 'EUR',
+      exchangeRateToEtb: 132.5,
+      freightCostEtb: 185000,
+      customsDutyEtb: 240000,
+      otherCostsEtb: 45000,
+      warehouseLocation: 'Hawassa Regional Warehouse',
+      notes: '60 kVA Hybrid Standby & Solar Borehole Order',
+      items: [
+        { productId: p60.id, quantity: 3, unitForeignCost: 10900 },
+        { productId: pWSP75.id, quantity: 4, unitForeignCost: 3450 },
+      ],
+    },
+    minus1Ts,
+  );
+
+  // Add serials for p30, p15, pWSP75 so invoices can lock serials cleanly
+  const extraSerials: SerialUnit[] = [
+    {
+      id: 'SN-BEU-V30-001',
+      serialNumber: 'SN-BEU-V30-001',
+      productId: p30.id,
+      productName: p30.name,
+      modelNumber: p30.modelNumber,
+      powerKva: p30.powerKva,
+      warehouseLocation: p30.warehouseLocation,
+      status: SerialStatus.IN_STOCK,
+      purchaseCostEtb: p30.purchaseCostEtb,
+      notes: 'Bole floor stock',
+      createdByUid: actor.uid,
+      createdAt: minus10Ts,
+      updatedAt: minus10Ts,
+    },
+    {
+      id: 'SN-BEU-V30-002',
+      serialNumber: 'SN-BEU-V30-002',
+      productId: p30.id,
+      productName: p30.name,
+      modelNumber: p30.modelNumber,
+      powerKva: p30.powerKva,
+      warehouseLocation: p30.warehouseLocation,
+      status: SerialStatus.IN_STOCK,
+      purchaseCostEtb: p30.purchaseCostEtb,
+      notes: 'Bole floor stock',
+      createdByUid: actor.uid,
+      createdAt: minus10Ts,
+      updatedAt: minus10Ts,
+    },
+    {
+      id: 'SN-BEU-15-001',
+      serialNumber: 'SN-BEU-15-001',
+      productId: p15.id,
+      productName: p15.name,
+      modelNumber: p15.modelNumber,
+      powerKva: p15.powerKva,
+      warehouseLocation: p15.warehouseLocation,
+      status: SerialStatus.IN_STOCK,
+      purchaseCostEtb: p15.purchaseCostEtb,
+      notes: 'Adama depot unit 1',
+      createdByUid: actor.uid,
+      createdAt: minus10Ts,
+      updatedAt: minus10Ts,
+    },
+    {
+      id: 'SN-BEU-15-002',
+      serialNumber: 'SN-BEU-15-002',
+      productId: p15.id,
+      productName: p15.name,
+      modelNumber: p15.modelNumber,
+      powerKva: p15.powerKva,
+      warehouseLocation: p15.warehouseLocation,
+      status: SerialStatus.IN_STOCK,
+      purchaseCostEtb: p15.purchaseCostEtb,
+      notes: 'Adama depot unit 2',
+      createdByUid: actor.uid,
+      createdAt: minus10Ts,
+      updatedAt: minus10Ts,
+    },
+    {
+      id: 'SN-BEU-WSP75-002',
+      serialNumber: 'SN-BEU-WSP75-002',
+      productId: pWSP75.id,
+      productName: pWSP75.name,
+      modelNumber: pWSP75.modelNumber,
+      powerKva: pWSP75.powerKva,
+      warehouseLocation: pWSP75.warehouseLocation,
+      status: SerialStatus.IN_STOCK,
+      purchaseCostEtb: pWSP75.purchaseCostEtb,
+      notes: 'Includes MPPT inverter',
+      createdByUid: actor.uid,
+      createdAt: minus10Ts,
+      updatedAt: minus10Ts,
+    },
+  ];
+  next = {
+    ...next,
+    serialUnits: [...next.serialUnits, ...extraSerials],
+  };
+
+  // 3. Customers
+  const c1Res = applyLocalCreateCustomer(
+    next,
+    actor,
+    {
+      name: 'St. Paul Millennium Hospital Expansion',
+      customerType: 'Government',
+      tinNumber: '0041928374',
+      phone: '+251112750125',
+      email: 'procurement@stpaul-demo.gov.et',
+      address: 'Gulele Sub-City, Addis Ababa',
+    },
+    minus10Ts,
+  );
+  next = c1Res.workspace;
+  const custHospital = c1Res.customer;
+
+  const c2Res = applyLocalCreateCustomer(
+    next,
+    actor,
+    {
+      name: 'Awash Valley Agro-Industrial PLC',
+      customerType: 'Corporate',
+      tinNumber: '0058391024',
+      phone: '+251221114890',
+      email: 'engineering@awashagro-demo.et',
+      address: 'Adama Industrial Zone, Oromia',
+    },
+    minus10Ts,
+  );
+  next = c2Res.workspace;
+  const custAwash = c2Res.customer;
+
+  const c3Res = applyLocalCreateCustomer(
+    next,
+    actor,
+    {
+      name: 'Addis Grand Hotel & Convention Center',
+      customerType: 'Corporate',
+      tinNumber: '0031948572',
+      phone: '+251115519900',
+      email: 'facilities@addisgrand-demo.et',
+      address: 'Kazanchis, Kirkos, Addis Ababa',
+    },
+    minus10Ts,
+  );
+  next = c3Res.workspace;
+  const custHotel = c3Res.customer;
+
+  const c4Res = applyLocalCreateCustomer(
+    next,
+    actor,
+    {
+      name: 'Oromia Rural Water Supply Bureau',
+      customerType: 'Government',
+      tinNumber: '0069201843',
+      phone: '+251114402218',
+      email: 'supply@oromiawater-demo.gov.et',
+      address: 'Bishoftu Road, Finfinne',
+    },
+    overdueTs,
+  );
+  next = c4Res.workspace;
+  const custOromia = c4Res.customer;
+
+  const c5Res = applyLocalCreateCustomer(
+    next,
+    actor,
+    {
+      name: 'Habesha Construction & Logistics SC',
+      customerType: 'Corporate',
+      tinNumber: '0077412905',
+      phone: '+251911648210',
+      email: 'tenders@habeshabuild-demo.et',
+      address: 'Kaliti Ring Road, Addis Ababa',
+    },
+    minus4Ts,
+  );
+  next = c5Res.workspace;
+  const custHabesha = c5Res.customer;
+
+  // 4. Sales across Overdue (Previous Month), Current Month/Week, and Today
+  // Inv #1: Overdue prior-month invoice (Oromia Water Bureau -> Unpaid >30 days! Triggers Overdue Receivables!)
+  const sOverdueRes = applyLocalCreateSale(
+    next,
+    actor,
+    {
+      docType: 'Invoice',
+      customerId: custOromia.id,
+      applyTax: true,
+      initialPaidEtb: 0,
+      paymentAccount: 'Bank',
+      notes: 'Borehole pump supply batch #ORW-08 (Overdue Net 30)',
+      items: [
+        {
+          productId: pWP30.id,
+          quantity: 1,
+          unitPriceEtb: pWP30.sellingPriceEtb,
+          serialNumbers: ['SN-BEU-WP30-101'],
+        },
+      ],
+    },
+    overdueTs,
+  );
+  next = {
+    ...sOverdueRes.workspace,
+    sales: (sOverdueRes.workspace.sales ?? []).map((s) =>
+      s.id === sOverdueRes.sale.id
+        ? { ...s, status: 'finalized' as const, finalizedAt: overdueTs }
+        : s,
+    ),
+  };
+
+  // Inv #2: Earlier this week/month — Addis Grand Hotel (1x 100 kVA Canopy, 60% Partial Bank Paid)
+  const sHotelRes = applyLocalCreateSale(
+    next,
+    actor,
+    {
+      docType: 'Invoice',
+      customerId: custHotel.id,
+      applyTax: true,
+      initialPaidEtb: 1849200,
+      paymentAccount: 'Bank',
+      notes: 'Annex wing silent standby set (60% deposit, 40% Net 30)',
+      items: [
+        {
+          productId: p100.id,
+          quantity: 1,
+          unitPriceEtb: p100.sellingPriceEtb,
+          serialNumbers: ['SN-BEU-100-001'],
+        },
+      ],
+    },
+    minus2Ts,
+  );
+  next = {
+    ...sHotelRes.workspace,
+    sales: (sHotelRes.workspace.sales ?? []).map((s) =>
+      s.id === sHotelRes.sale.id
+        ? {
+            ...s,
+            status: 'finalized' as const,
+            finalizedAt: minus2Ts,
+            soldByUid: salesUser.uid,
+            soldByName: salesUser.displayName,
+            soldByEmail: salesUser.email,
+            soldByRole: salesUser.role,
+          }
+        : s,
+    ),
+  };
+
+  // Inv #3: Yesterday — Awash Agro (1x Solar Borehole Pump, 100% Bank Paid)
+  const sAwashRes = applyLocalCreateSale(
+    next,
+    actor,
+    {
+      docType: 'Invoice',
+      customerId: custAwash.id,
+      applyTax: true,
+      initialPaidEtb: 759000,
+      paymentAccount: 'Bank',
+      notes: 'Drip irrigation solar pump installation',
+      items: [
+        {
+          productId: pWSP75.id,
+          quantity: 1,
+          unitPriceEtb: pWSP75.sellingPriceEtb,
+          serialNumbers: ['SN-BEU-WSP75-001'],
+        },
+      ],
+    },
+    minus1Ts,
+  );
+  next = {
+    ...sAwashRes.workspace,
+    sales: (sAwashRes.workspace.sales ?? []).map((s) =>
+      s.id === sAwashRes.sale.id
+        ? { ...s, status: 'finalized' as const, finalizedAt: minus1Ts }
+        : s,
+    ),
+  };
+
+  // Inv #4: Today — St. Paul Hospital (1x 250 kVA Silent Diesel, 100% Bank Paid)
+  const sHospRes = applyLocalCreateSale(
+    next,
+    actor,
+    {
+      docType: 'Invoice',
+      customerId: custHospital.id,
+      applyTax: true,
+      initialPaidEtb: 6842500,
+      paymentAccount: 'Bank',
+      notes: 'ICU emergency standby unit & ATS commissioning',
+      items: [
+        {
+          productId: p250.id,
+          quantity: 1,
+          unitPriceEtb: p250.sellingPriceEtb,
+          serialNumbers: ['SN-BEU-250-101'],
+        },
+      ],
+    },
+    todayTs,
+  );
+  next = {
+    ...sHospRes.workspace,
+    sales: (sHospRes.workspace.sales ?? []).map((s) =>
+      s.id === sHospRes.sale.id
+        ? {
+            ...s,
+            status: 'finalized' as const,
+            finalizedAt: todayTs,
+            soldByUid: salesUser.uid,
+            soldByName: salesUser.displayName,
+            soldByEmail: salesUser.email,
+            soldByRole: salesUser.role,
+          }
+        : s,
+    ),
+  };
+
+  // Inv #5: Today — Cash Counter Sale (1x 15 kVA Portable, 100% Cash Paid)
+  const sCashRes = applyLocalCreateSale(
+    next,
+    actor,
+    {
+      docType: 'Invoice',
+      customerId: custHabesha.id,
+      applyTax: true,
+      initialPaidEtb: 626750,
+      paymentAccount: 'Cash',
+      notes: 'Site dewatering & welding power unit — Cash counter',
+      items: [
+        {
+          productId: p15.id,
+          quantity: 1,
+          unitPriceEtb: p15.sellingPriceEtb,
+          serialNumbers: ['SN-BEU-15-001'],
+        },
+      ],
+    },
+    todayTs,
+  );
+  next = {
+    ...sCashRes.workspace,
+    sales: (sCashRes.workspace.sales ?? []).map((s) =>
+      s.id === sCashRes.sale.id
+        ? { ...s, status: 'finalized' as const, finalizedAt: todayTs }
+        : s,
+    ),
+  };
+
+  // Inv #6 (Credited / Returned Sale — excluded from net sales, visible as returned in Sales view)
+  const creditedSaleRecord: SaleRecord = {
+    id: makeId('inv-cn'),
+    documentNumber: `INV-${new Date(todayTs).getUTCFullYear()}-0998`,
+    docType: 'Invoice',
+    status: 'credited',
+    creditNoteNumber: `CN-${new Date(todayTs).getUTCFullYear()}-0001`,
+    customerId: custHabesha.id,
+    customerName: custHabesha.name,
+    customerTin: custHabesha.tinNumber,
+    items: [
+      {
+        productId: p30.id,
+        productName: p30.name,
+        modelNumber: p30.modelNumber,
+        quantity: 1,
+        unitPriceEtb: p30.sellingPriceEtb,
+        unitCostEtb: p30.purchaseCostEtb,
+        serialNumbers: ['SN-BEU-V30-001'],
+        lineTotalEtb: p30.sellingPriceEtb,
+      },
+    ],
+    subtotalEtb: p30.sellingPriceEtb,
+    discountPercent: 0,
+    taxRatePercent: 15,
+    taxAmountEtb: roundEtb(p30.sellingPriceEtb * 0.15),
+    totalAmountEtb: roundEtb(p30.sellingPriceEtb * 1.15),
+    paidAmountEtb: 0,
+    paymentStatus: 'Credited',
+    paymentAccount: 'Bank',
+    soldByUid: salesUser.uid,
+    soldByName: salesUser.displayName,
+    soldByEmail: salesUser.email,
+    soldByRole: salesUser.role,
+    registeredByUid: actor.uid,
+    registeredByName: actor.displayName,
+    notes: 'Credit Note issued — customer upgraded capacity to 100 kVA canopy',
+    finalizedAt: minus1Ts,
+    createdAt: minus1Ts,
+    updatedAt: todayTs,
+  };
+
+  // Draft #7 awaiting Manager Discount Approval (>5% discount) -> Triggers "Discounts waiting for approval"!
+  const pendingDiscountDraft: SaleRecord = {
+    id: makeId('draft-disc'),
+    documentNumber: `DRF-${new Date(todayTs).getUTCFullYear()}-0014`,
+    docType: 'Invoice',
+    status: 'draft',
+    customerId: custAwash.id,
+    customerName: custAwash.name,
+    customerTin: custAwash.tinNumber,
+    items: [
+      {
+        productId: pWSP75.id,
+        productName: pWSP75.name,
+        modelNumber: pWSP75.modelNumber,
+        quantity: 2,
+        unitPriceEtb: pWSP75.sellingPriceEtb,
+        unitCostEtb: pWSP75.purchaseCostEtb,
+        serialNumbers: [],
+        lineTotalEtb: roundEtb(pWSP75.sellingPriceEtb * 2),
+      },
+    ],
+    subtotalEtb: roundEtb(pWSP75.sellingPriceEtb * 2),
+    discountPercent: 8.5,
+    taxRatePercent: 15,
+    taxAmountEtb: roundEtb(pWSP75.sellingPriceEtb * 2 * 0.915 * 0.15),
+    totalAmountEtb: roundEtb(pWSP75.sellingPriceEtb * 2 * 0.915 * 1.15),
+    paidAmountEtb: 0,
+    paymentStatus: 'Draft',
+    paymentAccount: 'Bank',
+    soldByUid: salesUser.uid,
+    soldByName: salesUser.displayName,
+    soldByEmail: salesUser.email,
+    soldByRole: salesUser.role,
+    registeredByUid: salesUser.uid,
+    registeredByName: salesUser.displayName,
+    notes: 'Agricultural cooperative seasonal order requesting 8.5% volume discount',
+    createdAt: todayTs,
+    updatedAt: todayTs,
+  };
+
+  // Active Quotation
+  const qtRes = applyLocalCreateSale(
+    next,
+    actor,
+    {
+      docType: 'Quotation',
+      customerId: custHabesha.id,
+      applyTax: true,
+      initialPaidEtb: 0,
+      paymentAccount: 'Bank',
+      notes: '7-day Proforma Quotation for Kaliti Asphalt Plant',
+      items: [
+        {
+          productId: p250.id,
+          quantity: 1,
+          unitPriceEtb: p250.sellingPriceEtb,
+          serialNumbers: [],
+        },
+      ],
+    },
+    todayTs,
+  );
+  next = {
+    ...qtRes.workspace,
+    sales: [creditedSaleRecord, pendingDiscountDraft, ...(qtRes.workspace.sales ?? [])],
+  };
+
+  // 5. Operating Expenses across Previous Month (showing Loss period!) + Current Week/Today
+  const sampleExpenses: LocalExpenseInput[] = [
+    // Previous Month heavy costs -> Previous Month shows Net Loss (-430,000 ETB)!
+    {
+      category: 'Warehouse Rent',
+      description: 'Prior Month Kaliti & Bole Showroom Facilities Lease',
+      amountEtb: 145000,
+      paymentMethod: 'Bank Transfer',
+      account: 'Bank',
+      referenceCode: 'EXP-PM-RENT',
+      incurredDate: prevMonthDay1.slice(0, 10),
+    },
+    {
+      category: 'Staff Salaries',
+      description: 'Prior Month Engineering & Operations Staff Payroll',
+      amountEtb: 285000,
+      paymentMethod: 'Bank Transfer',
+      account: 'Bank',
+      referenceCode: 'EXP-PM-PAY',
+      incurredDate: prevMonthDay2.slice(0, 10),
+    },
+    {
+      category: 'Customs & Clearing',
+      description: 'Prior Month Port Storage & Djibouti Customs Demurrage',
+      amountEtb: 180000,
+      paymentMethod: 'Bank Transfer',
+      account: 'Bank',
+      referenceCode: 'EXP-PM-CLR',
+      incurredDate: prevMonthDay3.slice(0, 10),
+    },
+    // Current Week / Current Month daily expenses (creates red Loss days on trend chart!)
+    {
+      category: 'Warehouse Rent',
+      description: 'Kaliti Main Warehouse & Service Bay Monthly Lease',
+      amountEtb: 145000,
+      paymentMethod: 'Bank Transfer',
+      account: 'Bank',
+      referenceCode: 'EXP-RENT-041',
+      incurredDate: minus4Ts.slice(0, 10),
+    },
+    {
+      category: 'Staff Salaries',
+      description: 'Field Engineering, Warehouse & Sales Staff Payroll',
+      amountEtb: 285000,
+      paymentMethod: 'Bank Transfer',
+      account: 'Bank',
+      referenceCode: 'EXP-PAY-042',
+      incurredDate: minus3Ts.slice(0, 10),
+    },
+    {
+      category: 'Fuel & Logistics',
+      description: 'Lowbed Crane Haulage & Regional Site Delivery Fuel',
+      amountEtb: 68500,
+      paymentMethod: 'Bank Transfer',
+      account: 'Bank',
+      referenceCode: 'EXP-TRN-043',
+      incurredDate: minus2Ts.slice(0, 10),
+    },
+    {
+      category: 'Marketing',
+      description: 'Addis Construction & Energy Trade Expo Booth',
+      amountEtb: 34000,
+      paymentMethod: 'Bank Transfer',
+      account: 'Bank',
+      referenceCode: 'EXP-MKT-044',
+      incurredDate: minus1Ts.slice(0, 10),
+    },
+    {
+      category: 'Utilities',
+      description: 'Bole Showroom Electricity, Fiber & Load-Bank Diesel',
+      amountEtb: 19400,
+      paymentMethod: 'Cash',
+      account: 'Cash',
+      referenceCode: 'EXP-UTL-045',
+      incurredDate: todayTs.slice(0, 10),
+    },
+  ];
+
+  for (const exp of sampleExpenses) {
+    next = applyLocalCreateExpense(next, actor, exp, `${exp.incurredDate}T12:00:00.000Z`);
+  }
+
+  const summaryLog: AuditLog = {
+    id: makeId('log'),
+    actorUid: actor.uid,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'SALE_FINALIZED',
+    entityType: 'system',
+    entityId: 'sample_company_v1',
+    summary: 'Loaded full active sample company dataset (sales, imports, expenses & P&L)',
+    createdAt: todayTs,
+  };
+
+  return {
+    seeded: true,
+    workspace: {
+      ...next,
+      auditLogs: [summaryLog, ...next.auditLogs],
+      updatedAt: todayTs,
+    },
+  };
+}
+
 // ============================================================================
 // Phase 2: Suppliers & Imports with Landed Cost Allocation
 // ============================================================================

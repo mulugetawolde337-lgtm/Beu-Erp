@@ -98,7 +98,11 @@ export function buildLocalOwnerDashboard(params: {
   const availableUnits = Math.max(0, totalUnitsOnHand - reservedUnits);
 
   const finalizedInvoices = scopedSales.filter(
-    (s) => s.docType === 'Invoice' && s.status !== 'draft' && s.status !== 'cancelled',
+    (s) =>
+      s.docType === 'Invoice' &&
+      s.status !== 'draft' &&
+      s.status !== 'cancelled' &&
+      s.status !== 'credited',
   );
   const currentInvoices = finalizedInvoices.filter((s) =>
     inRange(s.finalizedAt || s.createdAt, bounds.currentStart, bounds.currentEnd),
@@ -365,6 +369,7 @@ export function buildLocalDashboardDrilldown(params: {
       s.docType === 'Invoice' &&
       s.status !== 'draft' &&
       s.status !== 'cancelled' &&
+      s.status !== 'credited' &&
       inRange(s.finalizedAt || s.createdAt, start, end),
   );
 
@@ -448,6 +453,7 @@ export function buildLocalDashboardDrilldown(params: {
         s.docType === 'Invoice' &&
         s.status !== 'draft' &&
         s.status !== 'cancelled' &&
+        s.status !== 'credited' &&
         s.totalAmountEtb - s.paidAmountEtb > 0.005,
     );
     const nowMs = Date.now();

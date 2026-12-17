@@ -115,7 +115,7 @@ export function StockOverviewView({
                   <PackagePlus className="w-4 h-4" />
                   <span>{t(language, 'registerProduct')}</span>
                 </button>
-                {!supabaseMode ? (
+                {!supabaseMode && (
                   <button
                     type="button"
                     onClick={onSeedCatalog}
@@ -127,23 +127,21 @@ export function StockOverviewView({
                       {seeding ? t(language, 'loadingCatalog') : t(language, 'loadStarterCatalog')}
                     </span>
                   </button>
-                ) : (
-                  canSeedSampleCompany &&
-                  onSeedSampleCompany && (
-                    <button
-                      type="button"
-                      onClick={onSeedSampleCompany}
-                      disabled={seeding}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-neutral-300 bg-white text-[#0A0A0A] text-sm font-semibold hover:bg-neutral-50 disabled:opacity-60 transition-colors cursor-pointer"
-                    >
-                      <Database className="w-4 h-4" />
-                      <span>
-                        {seeding
-                          ? t(language, 'loadingSampleCompany')
-                          : t(language, 'loadSampleCompanyBtn')}
-                      </span>
-                    </button>
-                  )
+                )}
+                {canSeedSampleCompany && onSeedSampleCompany && (
+                  <button
+                    type="button"
+                    onClick={onSeedSampleCompany}
+                    disabled={seeding}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-neutral-300 bg-white text-[#0A0A0A] text-sm font-semibold hover:bg-neutral-50 disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <Database className="w-4 h-4" />
+                    <span>
+                      {seeding
+                        ? t(language, 'loadingSampleCompany')
+                        : t(language, 'loadSampleCompanyBtn')}
+                    </span>
+                  </button>
                 )}
               </div>
             )}

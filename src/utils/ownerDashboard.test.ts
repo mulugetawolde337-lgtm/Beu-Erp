@@ -23,6 +23,8 @@ import {
   isOwnerDashboardRole,
 } from './dashboardFormatters';
 import { buildLocalActivityFeed, buildLocalOwnerDashboard } from './localDashboardEngine';
+import { applyLocalInitialSetup, applyLocalSeedSampleCompany } from './localStateEngine';
+import { computeFinancialSummary } from './phase234Logic';
 import { canAccessView, canViewUsersDirectory, getPermissionsForRole } from './rbac';
 
 test('Compact and exact ETB formatters work in both English and Amharic', () => {
@@ -404,4 +406,72 @@ test('Local dashboard scopes Salesperson metrics strictly to own sales', () => {
   assert.equal(spDash.sales_summary?.open_receivables_etb, 100_000);
   assert.equal(spDash.sales_summary?.invoice_count, 1);
 });
+
+test('applyLocalSeedSampleCompany builds active company KPIs with prior-month loss, credit notes, overdue AR, and alerts', async () => {
+  const fixedNow = '2026-04-18T11:00:00.000Z';
+  const setup = await applyLocalInitialSetup({
+    companyName: 'BEU Demo Power PLC',
+    companyEmail: 'demo@beu.et',
+    phone: '+251 11 550 0000',
+    address: 'Addis Ababa',
+    adminDisplayName: 'Mulugeta Wolde',
+    adminEmail: 'owner@beu.et',
+    adminPassword: 'StrongPass@2026',
+    preferredLanguage: 'en',
+  });
+
+  const seeded1 = applyLocalSeedSampleCompany(setup.workspace, setup.profile, fixedNow);
+  assert.equal(seeded1.seeded, true);
+  assert.equal(seeded1.workspace.products.length, 8);
+  assert.equal(seeded1.workspace.importOrders?.length, 3);
+  assert.ok((seeded1.workspace.expenses?.length ?? 0) >= 8);
+  assert.ok(seeded1.workspace.sales?.some((s) => s.status === 'credited'));
+  assert.ok(
+    seeded1.workspace.sales?.some(
+      (s) => s.status === 'draft' && (s.discountPercent ?? 0) > 5 && !s.discountApprovedBy,
+    ),
+  );
+
+  // Idempotent on second call
+  const seeded2 = applyLocalSeedSampleCompany(seeded1.workspace, setup.profile, fixedNow);
+  assert.equal(seeded2.seeded, false);
+
+  const ws = seeded1.workspace;
+  const summary = computeFinancialSummary({
+    sales: ws.sales ?? [],
+    importOrders: ws.importOrders ?? [],
+    expenses: ws.expenses ?? [],
+    ledgerEntries: ws.ledgerEntries ?? [],
+    customers: ws.customers ?? [],
+    suppliers: ws.suppliers ?? [],
+  });
+  const dash = buildLocalOwnerDashboard({
+    role: UserRole.SUPER_ADMIN,
+    period: 'month',
+    products: ws.products,
+    serialUnits: ws.serialUnits,
+    sales: ws.sales ?? [],
+    importOrders: ws.importOrders ?? [],
+    expenses: ws.expenses ?? [],
+    auditLogs: ws.auditLogs,
+    financialSummary: summary,
+    now: new Date(fixedNow),
+  });
+
+  assert.equal(dash.scope, 'owner');
+  assert.ok((dash.kpis?.sales.current_etb ?? 0) > 0);
+  assert.ok((dash.kpis?.gross_profit.current_etb ?? 0) > 0);
+  assert.ok((dash.kpis?.profit.current_etb ?? 0) > 0);
+  assert.ok((dash.kpis?.profit.previous_etb ?? 0) < 0);
+  assert.ok((dash.kpis?.receivables.current_etb ?? 0) > 0);
+  assert.ok((dash.kpis?.receivables.overdue_etb ?? 0) > 0);
+  assert.ok((dash.kpis?.payables.current_etb ?? 0) > 0);
+  assert.ok(dash.trend.some((pt) => pt.net_profit_etb < 0));
+  assert.ok(dash.trend.some((pt) => pt.net_profit_etb > 0));
+  assert.ok(dash.attention_items.some((it) => it.id === 'discount_approval'));
+  assert.ok(dash.attention_items.some((it) => it.id === 'overdue_receivables'));
+  assert.ok(dash.attention_items.some((it) => it.id === 'low_stock'));
+  assert.ok(dash.recent_activity.length > 0);
+});
+
 
