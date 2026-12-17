@@ -65,6 +65,14 @@ function AppShell() {
     writeStoredUiLanguage(next);
   }, []);
 
+  const handleSessionAuthenticated = useCallback(() => {
+    setAuthHintActive(true);
+  }, []);
+
+  const handleSessionCleared = useCallback(() => {
+    setAuthHintActive(false);
+  }, []);
+
   const navigatePath = useCallback((nextPath: string, replace = false) => {
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
       if (replace) {
@@ -91,7 +99,8 @@ function AppShell() {
           onSelectLanguage={handleSelectLanguage}
           pathname={pathname}
           navigatePath={navigatePath}
-          onSessionCleared={() => setAuthHintActive(false)}
+          onSessionAuthenticated={handleSessionAuthenticated}
+          onSessionCleared={handleSessionCleared}
         />
       </Suspense>
     );

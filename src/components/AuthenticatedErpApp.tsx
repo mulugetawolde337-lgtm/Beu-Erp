@@ -221,6 +221,7 @@ export interface AuthenticatedErpAppProps {
   onSelectLanguage: (lang: Language) => void;
   pathname: string;
   navigatePath: (nextPath: string, replace?: boolean) => void;
+  onSessionAuthenticated?: () => void;
   onSessionCleared?: () => void;
 }
 
@@ -229,6 +230,7 @@ export default function AuthenticatedErpApp({
   onSelectLanguage,
   pathname,
   navigatePath,
+  onSessionAuthenticated,
   onSessionCleared,
 }: AuthenticatedErpAppProps) {
   const setupCompletingRef = useRef(false);
@@ -616,6 +618,8 @@ export default function AuthenticatedErpApp({
         if (!matchedUser) {
           clearLocalSessionUid();
           onSessionCleared?.();
+        } else {
+          onSessionAuthenticated?.();
         }
         applyLocalWorkspaceToState(existingLocal, matchedUser);
         setConnectionOk(true);
@@ -636,7 +640,7 @@ export default function AuthenticatedErpApp({
     return () => {
       active = false;
     };
-  }, [applyLocalWorkspaceToState, supabaseEnabled, onSessionCleared]);
+  }, [applyLocalWorkspaceToState, supabaseEnabled, onSessionAuthenticated, onSessionCleared]);
 
   // Supabase Auth listener
   useEffect(() => {
@@ -678,6 +682,7 @@ export default function AuthenticatedErpApp({
       }
 
       setUserProfile(profile);
+      onSessionAuthenticated?.();
       setPinEnabled(readPinMetaForUser(profile.uid).enabled);
       setConnectionOk(true);
 
@@ -719,7 +724,7 @@ export default function AuthenticatedErpApp({
       active = false;
       subscription.unsubscribe();
     };
-  }, [bootChecked, isLocalMode, supabaseEnabled, refreshSupabaseData, onSessionCleared]);
+  }, [bootChecked, isLocalMode, supabaseEnabled, refreshSupabaseData, onSessionAuthenticated, onSessionCleared]);
 
   useEffect(() => {
     if (loginCooldownSec <= 0) return;
@@ -1026,6 +1031,7 @@ export default function AuthenticatedErpApp({
         await saveLocalWorkspace(updatedWs);
         writeLocalSessionUid(profile.uid, rememberMe);
         applyLocalWorkspaceToState(updatedWs, profile);
+        onSessionAuthenticated?.();
         setConnectionOk(true);
         navigatePath('/', true);
         return;
@@ -1039,6 +1045,7 @@ export default function AuthenticatedErpApp({
       recordClientLoginAttempt(email, true);
       setLoginCooldownSec(0);
       setUserProfile(profile);
+      onSessionAuthenticated?.();
 
       if (profile.isActive && roleRequiresMfa(profile.role)) {
         const mfa = await getSupabaseMfaState().catch(() => null);
@@ -1232,6 +1239,7 @@ export default function AuthenticatedErpApp({
       });
       setIsLocalMode(false);
       setUserProfile(profile);
+      onSessionAuthenticated?.();
       setOrgConfigured(true);
       setActiveView('dashboard');
       navigatePath('/', true);
