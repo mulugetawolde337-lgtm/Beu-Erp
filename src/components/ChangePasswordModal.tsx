@@ -4,6 +4,7 @@ import { Language } from '../types/erp';
 import { t } from '../i18n/translations';
 import { validatePasswordStrength } from '../utils/authSecurity';
 import { mapSupabaseAuthError } from '../utils/supabaseAuthSecurity';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface ChangePasswordModalProps {
   language: Language;
@@ -22,6 +23,7 @@ export function ChangePasswordModal({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -83,7 +85,7 @@ export function ChangePasswordModal({
           </p>
 
           {error && (
-            <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
+            <div ref={errorRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
               {error}
             </div>
           )}

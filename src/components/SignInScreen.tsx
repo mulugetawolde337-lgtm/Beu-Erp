@@ -16,6 +16,7 @@ import { t, TranslationKey } from '../i18n/translations';
 import { tPublic } from '../i18n/publicTranslations';
 import { validateEmailFormat } from '../utils/authSecurity';
 import { mapSupabaseAuthError, parseSignInIdentifier } from '../utils/supabaseAuthSecurity';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 import { BrandLogo } from './BrandLogo';
 import { ResilientImage } from './ResilientImage';
 
@@ -64,6 +65,7 @@ export function SignInScreen({
   const [resetSent, setResetSent] = useState(false);
 
   const displayError = localErrorKey ? t(language, localErrorKey) : authError;
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(displayError, mode === 'forgot' && resetSent);
 
   const switchMode = (nextMode: 'login' | 'forgot') => {
     setLocalErrorKey(null);
@@ -264,6 +266,7 @@ export function SignInScreen({
 
             {displayError && (
               <div
+                ref={feedbackRef}
                 role="alert"
                 className="p-3.5 rounded-lg border border-red-300 bg-red-50 text-xs sm:text-sm text-red-900"
               >
@@ -277,6 +280,7 @@ export function SignInScreen({
 
             {mode === 'forgot' && resetSent && (
               <div
+                ref={feedbackRef}
                 role="status"
                 className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs sm:text-sm text-emerald-900 flex items-start gap-2.5"
               >

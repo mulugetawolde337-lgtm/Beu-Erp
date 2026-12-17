@@ -49,6 +49,7 @@ import {
   updateFinancialSettingsSupabase,
 } from '../services/supabasePhase3';
 import { formatPhase2Error } from '../services/supabasePhase2';
+import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface AdminBackupRestoreViewProps {
   language: Language;
@@ -83,6 +84,7 @@ export function AdminBackupRestoreView({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg, noticeMsg);
 
   // Storage & History
   const [metrics, setMetrics] = useState<StorageAndDbMetrics | null>(null);
@@ -424,6 +426,7 @@ export function AdminBackupRestoreView({
                 setActiveTab(tab.id);
                 setErrorMsg(null);
                 setNoticeMsg(null);
+                scrollToTop();
               }}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                 active
@@ -439,14 +442,22 @@ export function AdminBackupRestoreView({
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium flex items-start gap-2.5">
+        <div
+          ref={feedbackRef}
+          role="alert"
+          className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium flex items-start gap-2.5"
+        >
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {noticeMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium flex items-start gap-2.5">
+        <div
+          ref={feedbackRef}
+          role="status"
+          className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium flex items-start gap-2.5"
+        >
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
           <span>{noticeMsg}</span>
         </div>

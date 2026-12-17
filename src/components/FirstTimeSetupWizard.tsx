@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,6 +18,7 @@ import {
   validatePasswordStrength,
 } from '../utils/authSecurity';
 import { mapSupabaseAuthError } from '../utils/supabaseAuthSecurity';
+import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 import { CompleteFirstTimeSetupPayload } from '../types/erpPayloads';
 import { BrandLogo } from './BrandLogo';
 
@@ -59,6 +60,16 @@ export function FirstTimeSetupWizard({
   // Step 3: Finish (server-authoritative Supabase)
   const [saving, setSaving] = useState(false);
   const [step3Error, setStep3Error] = useState<string | null>(null);
+
+  const errorBannerRef = useScrollToFeedback<HTMLDivElement>(
+    step1ErrorKey,
+    step2ErrorKey,
+    step3Error,
+  );
+
+  useEffect(() => {
+    scrollToTop();
+  }, [step]);
 
   const brandMonogram = (companyName.trim().charAt(0) || 'B').toUpperCase();
 
@@ -218,6 +229,7 @@ export function FirstTimeSetupWizard({
               <form onSubmit={handleStep1Submit} noValidate className="space-y-4">
                 {step1ErrorKey && (
                   <div
+                    ref={errorBannerRef}
                     role="alert"
                     className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium"
                   >
@@ -325,6 +337,7 @@ export function FirstTimeSetupWizard({
 
                 {step2ErrorKey && (
                   <div
+                    ref={errorBannerRef}
                     role="alert"
                     className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium"
                   >
@@ -491,6 +504,7 @@ export function FirstTimeSetupWizard({
 
                 {step3Error && (
                   <div
+                    ref={errorBannerRef}
                     role="alert"
                     className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium"
                   >

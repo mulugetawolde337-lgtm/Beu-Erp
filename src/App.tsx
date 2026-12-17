@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { Language } from './types/erp';
 import { tPublic } from './i18n/publicTranslations';
 import { readStoredUiLanguage, writeStoredUiLanguage } from './utils/uiLanguage';
+import { scrollToTop } from './utils/scrollFeedback';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandLogo } from './components/BrandLogo';
 import { PublicLandingPage } from './components/PublicLandingPage';
@@ -20,7 +21,7 @@ function hasSyncAuthSessionHint(): boolean {
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
       if (!key) continue;
-      if (/^sb-.*-auth-token$/.test(key) && window.localStorage.getItem(key)) {
+      if (/^sb-.*-auth-token(\.\d+)?$/.test(key) && window.localStorage.getItem(key)) {
         return true;
       }
     }
@@ -59,6 +60,10 @@ function AppShell() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    scrollToTop();
+  }, [pathname, authHintActive]);
 
   const handleSelectLanguage = useCallback((next: Language) => {
     setLanguage(next);

@@ -15,6 +15,7 @@ import { t, TranslationKey } from '../i18n/translations';
 import { formatExactEtb } from '../utils/dashboardFormatters';
 import { fetchDashboardDrilldownSupabase } from '../services/supabaseDashboard';
 import { buildLocalDashboardDrilldown } from '../utils/localDashboardEngine';
+import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface DashboardDrilldownViewProps {
   language: Language;
@@ -72,6 +73,7 @@ export function DashboardDrilldownView({
   const [salesSubTab, setSalesSubTab] = useState<'customer' | 'product' | 'salesperson' | 'docs'>('customer');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
   const [payload, setPayload] = useState<DashboardDrilldownPayload | null>(null);
 
   const loadDrilldown = async (overrideStart?: string, overrideEnd?: string) => {
@@ -227,7 +229,10 @@ export function DashboardDrilldownView({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => onChangeMetric(opt.id)}
+                onClick={() => {
+                  onChangeMetric(opt.id);
+                  scrollToTop();
+                }}
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#FFC800] text-[#0A0A0A]'
@@ -301,7 +306,7 @@ export function DashboardDrilldownView({
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl border border-red-300 bg-red-50 text-sm text-red-900">
+        <div ref={errorRef} role="alert" className="p-4 rounded-xl border border-red-300 bg-red-50 text-sm text-red-900">
           {error}
         </div>
       )}

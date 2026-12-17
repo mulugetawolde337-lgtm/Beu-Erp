@@ -14,6 +14,7 @@ import { formatEtb, getPowerUnitLabel } from '../utils/inventoryLogic';
 import { lookupSerialTimelineSupabase } from '../services/supabasePhase4';
 import { QrScannerModal } from './QrScannerModal';
 import { PrintableQrLabelItem, QrLabelPrintModal } from './QrLabelPrintModal';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface SerialUnitsViewProps {
   language: Language;
@@ -44,6 +45,7 @@ export function SerialUnitsView({
   const [qrPrintItems, setQrPrintItems] = useState<PrintableQrLabelItem[]>([]);
   const [expiring, setExpiring] = useState(false);
   const [expireNotice, setExpireNotice] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(expireNotice);
 
   const productLookup = useMemo(
     () => new Map(products.map((p) => [p.id, p])),
@@ -135,7 +137,11 @@ export function SerialUnitsView({
       </div>
 
       {expireNotice && (
-        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
+        <div
+          ref={feedbackRef}
+          role="status"
+          className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800"
+        >
           {expireNotice}
         </div>
       )}

@@ -22,6 +22,7 @@ import {
 import { t, translateEnumLabel } from '../i18n/translations';
 import { ROLE_PERMISSION_MATRIX, RolePermissions } from '../utils/rbac';
 import { canModifyTargetUser, isInitialAdminAccount } from '../utils/authSecurity';
+import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 import type { AuditChainVerificationResult } from '../services/supabaseAuth';
 
 export interface OneTimeCredentialHandoff {
@@ -83,6 +84,11 @@ export function UsersRolesView({
   const [copiedPassword, setCopiedPassword] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(
+    statusNotice,
+    externalNotice,
+    errorNotice,
+  );
   const [saving, setSaving] = useState(false);
   const [verifyingChain, setVerifyingChain] = useState(false);
   const [chainResult, setChainResult] = useState<AuditChainVerificationResult | null>(null);
@@ -193,6 +199,7 @@ export function UsersRolesView({
 
       {(statusNotice || externalNotice) && (
         <div
+          ref={feedbackRef}
           role="status"
           className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-900 flex items-center justify-between gap-3"
         >
@@ -216,6 +223,7 @@ export function UsersRolesView({
 
       {errorNotice && (
         <div
+          ref={feedbackRef}
           role="alert"
           className="p-3.5 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 flex items-center justify-between gap-3"
         >
@@ -235,7 +243,10 @@ export function UsersRolesView({
       <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-neutral-200/70 rounded-lg">
         <button
           type="button"
-          onClick={() => setTab('team')}
+          onClick={() => {
+            setTab('team');
+            scrollToTop();
+          }}
           className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
             tab === 'team' ? 'bg-white text-[#0B0C0E] shadow-sm' : 'text-neutral-600 hover:text-[#0B0C0E]'
           }`}
@@ -244,7 +255,10 @@ export function UsersRolesView({
         </button>
         <button
           type="button"
-          onClick={() => setTab('matrix')}
+          onClick={() => {
+            setTab('matrix');
+            scrollToTop();
+          }}
           className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
             tab === 'matrix' ? 'bg-white text-[#0B0C0E] shadow-sm' : 'text-neutral-600 hover:text-[#0B0C0E]'
           }`}
@@ -254,7 +268,10 @@ export function UsersRolesView({
         {permissions.canViewAuditLogs && (
           <button
             type="button"
-            onClick={() => setTab('audit')}
+            onClick={() => {
+              setTab('audit');
+              scrollToTop();
+            }}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
               tab === 'audit' ? 'bg-white text-[#0B0C0E] shadow-sm' : 'text-neutral-600 hover:text-[#0B0C0E]'
             }`}

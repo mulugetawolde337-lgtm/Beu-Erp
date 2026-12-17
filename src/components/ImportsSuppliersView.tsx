@@ -40,6 +40,7 @@ import {
   roundEtb,
 } from '../utils/phase234Logic';
 import { formatPhase2Error } from '../services/supabasePhase2';
+import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 import {
   createPurchaseOrderV2Supabase,
   getLcExpiryAlertsSupabase,
@@ -128,6 +129,8 @@ export function ImportsSuppliersView({
   const [statusFilter, setStatusFilter] = useState<'all' | ImportOrderStatus>('all');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg);
+  const modalFeedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg);
 
   // Create Supplier Modal
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);
@@ -830,11 +833,21 @@ export function ImportsSuppliersView({
         </div>
       )}
 
-      {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
-          {errorMsg}
-        </div>
-      )}
+      {errorMsg &&
+        !supplierModalOpen &&
+        !poModalOpen &&
+        !receiveTarget &&
+        !payTarget &&
+        !landedReport &&
+        !lcModalOpen && (
+          <div
+            ref={feedbackRef}
+            role="alert"
+            className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium"
+          >
+            {errorMsg}
+          </div>
+        )}
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -868,7 +881,10 @@ export function ImportsSuppliersView({
       <div className="flex flex-wrap items-center gap-6 border-b border-neutral-200">
         <button
           type="button"
-          onClick={() => setActiveTab('orders')}
+          onClick={() => {
+            setActiveTab('orders');
+            scrollToTop();
+          }}
           className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'orders'
               ? 'border-[#0B0C0E] text-[#0B0C0E]'
@@ -879,7 +895,10 @@ export function ImportsSuppliersView({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('suppliers')}
+          onClick={() => {
+            setActiveTab('suppliers');
+            scrollToTop();
+          }}
           className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'suppliers'
               ? 'border-[#0B0C0E] text-[#0B0C0E]'
@@ -891,7 +910,10 @@ export function ImportsSuppliersView({
         {supabaseMode && permissions.canViewFinance && (
           <button
             type="button"
-            onClick={() => setActiveTab('lc')}
+            onClick={() => {
+              setActiveTab('lc');
+              scrollToTop();
+            }}
             className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'lc'
                 ? 'border-[#0B0C0E] text-[#0B0C0E]'
@@ -1261,6 +1283,11 @@ export function ImportsSuppliersView({
               </button>
             </div>
             <form onSubmit={handleCreateSupplierSubmit} className="p-6 space-y-4">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
@@ -1384,6 +1411,11 @@ export function ImportsSuppliersView({
               </button>
             </div>
             <form onSubmit={handleCreatePoSubmit} className="p-6 overflow-y-auto space-y-5">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
@@ -1782,6 +1814,11 @@ export function ImportsSuppliersView({
               </button>
             </div>
             <form onSubmit={handleReceiveSubmit} className="p-6 overflow-y-auto space-y-4">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               {supabaseMode && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1919,6 +1956,11 @@ export function ImportsSuppliersView({
               </button>
             </div>
             <form onSubmit={handlePaymentSubmit} className="p-6 space-y-4">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               {supabaseMode && payTarget.currency !== 'ETB' ? (
                 <>
                   <div className="grid grid-cols-2 gap-3">
@@ -2081,6 +2123,11 @@ export function ImportsSuppliersView({
               </button>
             </div>
             <div className="p-6 overflow-y-auto space-y-5 text-xs">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-lg bg-[#F6F7F9]">
                   <div className="text-neutral-500">{t(language, 'merchandiseApLabel')}</div>
@@ -2381,6 +2428,11 @@ export function ImportsSuppliersView({
               </button>
             </div>
             <form onSubmit={handleSaveLcSubmit} className="p-6 overflow-y-auto space-y-4">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div>
                   <label className="block font-semibold mb-1">{t(language, 'lcNumberLabel')}</label>

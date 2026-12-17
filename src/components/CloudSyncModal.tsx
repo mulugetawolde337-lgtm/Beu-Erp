@@ -4,6 +4,7 @@ import { Language } from '../types/erp';
 import { t } from '../i18n/translations';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { mapSupabaseAuthError } from '../utils/supabaseAuthSecurity';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface CloudSyncModalProps {
   language: Language;
@@ -27,6 +28,7 @@ export function CloudSyncModal({
   const isOnline = useOnlineStatus();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
 
   const handleRefreshNow = async () => {
     setError(null);
@@ -72,6 +74,7 @@ export function CloudSyncModal({
         <div className="p-6 overflow-y-auto space-y-5">
           {error && (
             <div
+              ref={errorRef}
               role="alert"
               className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium"
             >

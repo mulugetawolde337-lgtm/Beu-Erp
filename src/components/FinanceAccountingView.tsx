@@ -50,6 +50,7 @@ import { t, translateEnumLabel } from '../i18n/translations';
 import { formatEtb, formatInteger } from '../utils/inventoryLogic';
 import { computeFinancialSummary, financialSummaryToCsv, roundEtb } from '../utils/phase234Logic';
 import { formatPhase2Error } from '../services/supabasePhase2';
+import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 import {
   closeAccountingPeriodSupabase,
   deleteCoaAccountSupabase,
@@ -173,6 +174,8 @@ export function FinanceAccountingView({
   const [loadingReports, setLoadingReports] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg, savedNotice);
+  const modalFeedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg);
 
   // Date & journal filters
   const [startDate, setStartDate] = useState('');
@@ -714,6 +717,7 @@ export function FinanceAccountingView({
       onClick={() => {
         setErrorMsg(null);
         setActiveTab(id);
+        scrollToTop();
       }}
       className={`pb-3 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
         activeTab === id
@@ -793,11 +797,20 @@ export function FinanceAccountingView({
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium no-print">
-          {errorMsg}
-        </div>
-      )}
+      {errorMsg &&
+        !expenseModalOpen &&
+        !manualJeOpen &&
+        !reverseTarget &&
+        !coaModalOpen &&
+        !reopenTarget && (
+          <div
+            ref={feedbackRef}
+            role="alert"
+            className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium no-print"
+          >
+            {errorMsg}
+          </div>
+        )}
 
       {/* KPI Cards (Strictly Journal-Driven in Supabase Mode) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -2260,7 +2273,11 @@ export function FinanceAccountingView({
           </div>
           <form onSubmit={handleSettingsSubmit} className="space-y-4">
             {savedNotice && (
-              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+              <div
+                ref={feedbackRef}
+                role="status"
+                className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700"
+              >
                 {savedNotice}
               </div>
             )}
@@ -2387,6 +2404,11 @@ export function FinanceAccountingView({
               </button>
             </div>
             <form onSubmit={handleExpenseSubmit} className="p-6 space-y-4">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#0B0C0E] mb-1">
@@ -2550,6 +2572,11 @@ export function FinanceAccountingView({
               </button>
             </div>
             <form onSubmit={handleManualJournalSubmit} className="p-6 overflow-y-auto space-y-4">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">{t(language, 'colDate')}</label>
@@ -2716,6 +2743,11 @@ export function FinanceAccountingView({
               </button>
             </div>
             <form onSubmit={handleReverseJournalSubmit} className="p-6 space-y-4">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold mb-1">{t(language, 'reversalDateLabel')}</label>
                 <input
@@ -2775,6 +2807,11 @@ export function FinanceAccountingView({
               </button>
             </div>
             <form onSubmit={handleCoaSubmit} className="p-6 space-y-3">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold mb-1">{t(language, 'accountCodeLabel')}</label>
                 <input
@@ -2876,6 +2913,11 @@ export function FinanceAccountingView({
               </button>
             </div>
             <form onSubmit={handleReopenPeriodSubmit} className="p-6 space-y-4">
+              {errorMsg && (
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold mb-1">{t(language, 'reopenReasonLabel')}</label>
                 <textarea

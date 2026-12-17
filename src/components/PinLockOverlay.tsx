@@ -7,6 +7,7 @@ import {
   readPinMetaForUser,
   validatePinFormat,
 } from '../utils/pinCryptoCache';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface PinLockOverlayProps {
   mode: 'unlock' | 'setup';
@@ -30,6 +31,7 @@ export function PinLockOverlay({
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
   const [busy, setBusy] = useState(false);
 
   const meta = readPinMetaForUser(user.uid);
@@ -115,6 +117,7 @@ export function PinLockOverlay({
 
         {error && (
           <div
+            ref={errorRef}
             role="alert"
             className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2"
           >

@@ -14,6 +14,7 @@ import { RolePermissions } from '../utils/rbac';
 import { ExecuteStockMovementPayload } from '../types/erpPayloads';
 import { formatPhase2Error } from '../services/supabasePhase2';
 import { QrScannerModal } from './QrScannerModal';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface StockOperationModalProps {
   language: Language;
@@ -54,6 +55,7 @@ export function StockOperationModal({
   const [selectedSerials, setSelectedSerials] = useState<string[]>([]);
   const [scannerMode, setScannerMode] = useState<null | 'add' | 'select'>(null);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
   const [submitting, setSubmitting] = useState(false);
 
   const available = getAvailableQuantity(product.quantityOnHand, product.quantityReserved);
@@ -221,7 +223,7 @@ export function StockOperationModal({
           </div>
 
           {error && (
-            <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
+            <div ref={errorRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
               {error}
             </div>
           )}

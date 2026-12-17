@@ -203,6 +203,7 @@ import {
   saveOfflineDrafts,
 } from '../utils/offlineDraftQueue';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { scrollToTop } from '../utils/scrollFeedback';
 import {
   CreateEmployeeModal,
   type ExtendedCreateEmployeePayload,
@@ -247,6 +248,9 @@ export default function AuthenticatedErpApp({
   isLocalModeRef.current = isLocalMode;
   const localWorkspaceRef = useRef<LocalWorkspaceData | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const userProfileRef = useRef<UserProfile | null>(null);
+  userProfileRef.current = userProfile;
+  const explicitSignOutRef = useRef(false);
 
   const [signingIn, setSigningIn] = useState(false);
   const [authErrorKey, setAuthErrorKey] = useState<TranslationKey | null>(null);
@@ -326,6 +330,22 @@ export default function AuthenticatedErpApp({
       navigatePath('/', true);
     }
   }, [userProfile, pathname, navigatePath]);
+
+  const handleSelectView = useCallback((nextView: ActiveView) => {
+    setActiveView(nextView);
+    scrollToTop();
+  }, []);
+
+  // Scroll to top when changing ERP views or auth stages
+  useEffect(() => {
+    scrollToTop();
+  }, [
+    activeView,
+    mfaGateRequired,
+    userProfile?.uid,
+    userProfile?.mustChangePassword,
+    userProfile?.isActive,
+  ]);
 
   // Document title reflects registered company after login, or neutral BEU ERP before login
   useEffect(() => {
@@ -663,15 +683,34 @@ export default function AuthenticatedErpApp({
       if (!active) return;
 
       if (!data.session?.user) {
+        const hadActiveUser = Boolean(userProfileRef.current) && !explicitSignOutRef.current;
         setUserProfile(null);
         setMfaGateRequired(false);
         setAuthReady(true);
         setConnectionOk(true);
+        if (hadActiveUser) {
+          setAuthErrorKey('errSessionExpired');
+          navigatePath('/signin', true);
+        }
         onSessionCleared?.();
         return;
       }
 
-      const profile = await fetchSupabaseProfile(data.session.user.id);
+      let profile: UserProfile | null = null;
+      try {
+        profile = await fetchSupabaseProfile(data.session.user.id);
+      } catch {
+        if (!active) return;
+        // Transient network/API error: never kick an already signed-in user back to the landing page
+        if (userProfileRef.current?.uid === data.session.user.id) {
+          setConnectionOk(false);
+          setAuthReady(true);
+          return;
+        }
+        setConnectionOk(false);
+        setAuthReady(true);
+        return;
+      }
       if (!active) return;
       if (!profile) {
         setUserProfile(null);
@@ -687,9 +726,21 @@ export default function AuthenticatedErpApp({
       setConnectionOk(true);
 
       if (profile.isActive && roleRequiresMfa(profile.role)) {
-        const mfa = await getSupabaseMfaState().catch(() => null);
-        if (!active) return;
-        if (!mfa || mfa.currentLevel !== 'aal2') {
+        try {
+          const mfa = await getSupabaseMfaState();
+          if (!active) return;
+          if (mfa.currentLevel !== 'aal2') {
+            setMfaGateRequired(true);
+            setAuthReady(true);
+            return;
+          }
+        } catch {
+          if (!active) return;
+          if (userProfileRef.current?.uid === profile.uid) {
+            setConnectionOk(false);
+            setAuthReady(true);
+            return;
+          }
           setMfaGateRequired(true);
           setAuthReady(true);
           return;
@@ -699,7 +750,11 @@ export default function AuthenticatedErpApp({
       setMfaGateRequired(false);
       setAuthReady(true);
       if (profile.isActive && !profile.mustChangePassword) {
-        await refreshSupabaseData(profile);
+        try {
+          await refreshSupabaseData(profile);
+        } catch {
+          if (active) setConnectionOk(false);
+        }
       }
     };
 
@@ -707,14 +762,27 @@ export default function AuthenticatedErpApp({
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active || setupCompletingRef.current || isLocalModeRef.current) return;
       if (!session?.user) {
+        const hadActiveUser = Boolean(userProfileRef.current) && !explicitSignOutRef.current;
         setUserProfile(null);
         setMfaGateRequired(false);
         setCompanyProfile(createDefaultCompanyProfile());
         setAuthReady(true);
+        if (hadActiveUser) {
+          setAuthErrorKey('errSessionExpired');
+          navigatePath('/signin', true);
+        }
         onSessionCleared?.();
+        return;
+      }
+      if (
+        (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') &&
+        userProfileRef.current?.uid === session.user.id
+      ) {
+        onSessionAuthenticated?.();
+        setConnectionOk(true);
         return;
       }
       void syncSupabaseSession();
@@ -724,7 +792,15 @@ export default function AuthenticatedErpApp({
       active = false;
       subscription.unsubscribe();
     };
-  }, [bootChecked, isLocalMode, supabaseEnabled, refreshSupabaseData, onSessionAuthenticated, onSessionCleared]);
+  }, [
+    bootChecked,
+    isLocalMode,
+    supabaseEnabled,
+    refreshSupabaseData,
+    navigatePath,
+    onSessionAuthenticated,
+    onSessionCleared,
+  ]);
 
   useEffect(() => {
     if (loginCooldownSec <= 0) return;
@@ -747,7 +823,9 @@ export default function AuthenticatedErpApp({
   useEffect(() => {
     if (!userProfile?.isActive || mfaGateRequired) return;
     let timeoutId: ReturnType<typeof setTimeout>;
-    const resetTimer = () => {
+    let lastResetMs = 0;
+
+    const scheduleTimeout = () => {
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
         const meta = readPinMetaForUser(userProfile.uid);
@@ -762,22 +840,34 @@ export default function AuthenticatedErpApp({
             ).catch(() => {});
           }
         } else if (supabaseEnabled && !isLocalModeRef.current) {
-          void signOutSupabase().finally(() => {
-            setUserProfile(null);
-          });
+          setAuthErrorKey('errSessionExpired');
+          void signOutSupabase()
+            .catch(() => {})
+            .finally(() => {
+              setUserProfile(null);
+              onSessionCleared?.();
+              navigatePath('/signin', true);
+            });
         }
       }, SESSION_INACTIVITY_TIMEOUT_MS);
     };
 
-    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    const resetTimer = () => {
+      const now = Date.now();
+      if (now - lastResetMs < 1500) return;
+      lastResetMs = now;
+      scheduleTimeout();
+    };
+
+    const events = ['mousedown', 'pointerdown', 'mousemove', 'keydown', 'touchstart', 'scroll', 'wheel'];
     events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
-    resetTimer();
+    scheduleTimeout();
 
     return () => {
       clearTimeout(timeoutId);
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
-  }, [userProfile, mfaGateRequired, supabaseEnabled]);
+  }, [userProfile, mfaGateRequired, supabaseEnabled, navigatePath, onSessionCleared]);
 
   useEffect(() => {
     if (isLocalMode) return;
@@ -1173,6 +1263,7 @@ export default function AuthenticatedErpApp({
 
   const handleSignOut = async () => {
     const uid = userProfile?.uid;
+    explicitSignOutRef.current = true;
     activeSessionPinRef.current = null;
     setPinOverlayMode(null);
     setMfaGateRequired(false);
@@ -1208,6 +1299,9 @@ export default function AuthenticatedErpApp({
       setLcExpiryAlerts([]);
       onSessionCleared?.();
       navigatePath('/', true);
+      setTimeout(() => {
+        explicitSignOutRef.current = false;
+      }, 100);
     };
     if (isLocalModeRef.current) {
       clearLocalSessionUid();
@@ -2327,7 +2421,7 @@ export default function AuthenticatedErpApp({
     <div className="min-h-screen bg-[#F6F7F9] text-[#0B0C0E] flex">
       <Sidebar
         activeView={activeView}
-        onSelectView={setActiveView}
+        onSelectView={handleSelectView}
         language={language}
         user={userProfile}
         company={companyProfile}
@@ -2391,7 +2485,7 @@ export default function AuthenticatedErpApp({
                     setDrilldownMetric(metric);
                     setActiveView('dashboard_drilldown');
                   }}
-                  onNavigate={setActiveView}
+                  onNavigate={handleSelectView}
                 />
               )}
 
@@ -2424,7 +2518,7 @@ export default function AuthenticatedErpApp({
                     setProductModalOpen(true);
                   }}
                   onQuickStockAction={(p) => setStockOpProduct(p)}
-                  onNavigate={setActiveView}
+                  onNavigate={handleSelectView}
                 />
               )}
 

@@ -8,6 +8,7 @@ import {
   verifySupabaseTotpCode,
 } from '../services/supabaseAuth';
 import { mapSupabaseAuthError } from '../utils/supabaseAuthSecurity';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 import { BrandLogo } from './BrandLogo';
 
 interface MfaGateScreenProps {
@@ -35,6 +36,7 @@ export function MfaGateScreen({
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
 
   useEffect(() => {
     let active = true;
@@ -148,7 +150,7 @@ export function MfaGateScreen({
           </p>
 
           {error && (
-            <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+            <div ref={errorRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
               {error}
             </div>
           )}

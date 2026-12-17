@@ -541,6 +541,7 @@ export const TRANSLATIONS = {
     errMfaRequired: 'Two-factor authentication (TOTP) is required for your role.',
     errMfaInvalidCode: 'Invalid 6-digit authenticator code. Please try again.',
     errLoginRateLimited: 'Too many failed sign-in attempts. Wait before trying again.',
+    errSessionExpired: 'Your session expired due to inactivity. Please sign in again.',
     mfaTitleEnroll: 'Set Up Two-Factor Authentication',
     mfaTitleVerify: 'Two-Factor Verification Required',
     mfaDescEnroll:
@@ -1631,6 +1632,7 @@ export const TRANSLATIONS = {
     errMfaRequired: 'ለእርስዎ ሚና ባለሁለት ደረጃ ማረጋገጫ (TOTP) ግዴታ ነው።',
     errMfaInvalidCode: 'የ6-አሃዝ ማረጋገጫ ኮድ ትክክል አይደለም። እባክዎ እንደገና ይሞክሩ።',
     errLoginRateLimited: 'በተደጋጋሚ ስህተት ስለተሞከረ ለጥቂት ሰከንዶች ይጠብቁ።',
+    errSessionExpired: 'ያለ እንቅስቃሴ ስለቆዩ ክፍለ ጊዜዎ አብቅቷል። እባክዎ እንደገና ይግቡ።',
     mfaTitleEnroll: 'ባለሁለት ደረጃ ማረጋገጫ (MFA) ያዋቅሩ',
     mfaTitleVerify: 'ባለሁለት ደረጃ ማረጋገጫ ያስፈልጋል',
     mfaDescEnroll:

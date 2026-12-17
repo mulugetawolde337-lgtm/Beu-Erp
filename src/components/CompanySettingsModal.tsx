@@ -4,6 +4,7 @@ import { CompanyProfile, Language } from '../types/erp';
 import { t } from '../i18n/translations';
 import { SaveCompanyProfilePayload } from '../types/erpPayloads';
 import { isValidOptionalCompanyEmail } from '../utils/authSecurity';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface CompanySettingsModalProps {
   language: Language;
@@ -25,6 +26,7 @@ export function CompanySettingsModal({
   const [phone, setPhone] = useState(company.phone ?? '');
   const [address, setAddress] = useState(company.address ?? '');
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -90,6 +92,7 @@ export function CompanySettingsModal({
 
           {error && (
             <div
+              ref={errorRef}
               role="alert"
               className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium"
             >

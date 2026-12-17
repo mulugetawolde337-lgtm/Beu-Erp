@@ -13,6 +13,7 @@ import { canViewOwnerActivityFeed } from '../utils/dashboardFormatters';
 import { formatAuditEventPlain } from '../utils/auditFormatter';
 import { fetchActivityFeedSupabase } from '../services/supabaseDashboard';
 import { buildLocalActivityFeed } from '../utils/localDashboardEngine';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface ActivityFeedViewProps {
   language: Language;
@@ -47,6 +48,7 @@ export function ActivityFeedView({
   const [endDate, setEndDate] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
   const [payload, setPayload] = useState<ActivityFeedPayload | null>(null);
 
   const loadFeed = async () => {
@@ -215,7 +217,7 @@ export function ActivityFeedView({
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl border border-red-300 bg-red-50 text-sm text-red-900">
+        <div ref={errorRef} role="alert" className="p-4 rounded-xl border border-red-300 bg-red-50 text-sm text-red-900">
           {error}
         </div>
       )}

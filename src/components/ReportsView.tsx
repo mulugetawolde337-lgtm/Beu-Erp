@@ -14,6 +14,7 @@ import { t, translateEnumLabel } from '../i18n/translations';
 import { RolePermissions } from '../utils/rbac';
 import { getInventoryValuationReportSupabase } from '../services/supabasePhase5';
 import { BrandLogo } from './BrandLogo';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface ReportsViewProps {
   language: Language;
@@ -53,6 +54,7 @@ export function ReportsView({
   const [warehouseFilter, setWarehouseFilter] = useState('all');
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(backupNotice, backupError);
   const [valuationReport, setValuationReport] = useState<InventoryValuationReport | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -255,6 +257,7 @@ export function ReportsView({
 
       {backupNotice && (
         <div
+          ref={feedbackRef}
           role="status"
           className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-900 flex items-center gap-2 no-print"
         >
@@ -265,6 +268,7 @@ export function ReportsView({
 
       {backupError && (
         <div
+          ref={feedbackRef}
           role="alert"
           className="p-3.5 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 no-print"
         >

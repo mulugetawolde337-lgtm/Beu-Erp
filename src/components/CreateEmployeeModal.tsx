@@ -9,6 +9,7 @@ import {
 } from '../utils/authSecurity';
 import { mapSupabaseAuthError, normalizePhoneToE164 } from '../utils/supabaseAuthSecurity';
 import type { CreateEmployeePayload } from '../types/erpPayloads';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 export type ExtendedCreateEmployeePayload = CreateEmployeePayload & {
   phone?: string;
@@ -43,6 +44,7 @@ export function CreateEmployeeModal({
   const [initialPassword, setInitialPassword] = useState(() => generateStrongTempPassword(14));
   const [showPassword, setShowPassword] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
   const [submitting, setSubmitting] = useState(false);
 
   const handleGenerate = () => {
@@ -136,7 +138,7 @@ export function CreateEmployeeModal({
 
         <form onSubmit={handleSubmit} noValidate className="p-6 overflow-y-auto space-y-4">
           {error && (
-            <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
+            <div ref={errorRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
               {error}
             </div>
           )}

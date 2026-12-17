@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CheckCircle2, Clock, Globe, LogOut, MailCheck, RefreshCw, ShieldAlert } from 'lucide-react';
 import { CompanyProfile, Language } from '../types/erp';
 import { t } from '../i18n/translations';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 import { BrandLogo } from './BrandLogo';
 
 interface AccountStatusScreenProps {
@@ -29,6 +30,7 @@ export function AccountStatusScreen({
   const [resending, setResending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(notice, errorMsg);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -130,6 +132,7 @@ export function AccountStatusScreen({
 
           {notice && (
             <div
+              ref={feedbackRef}
               role="status"
               className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-900 flex items-start gap-2"
             >
@@ -139,7 +142,7 @@ export function AccountStatusScreen({
           )}
 
           {errorMsg && (
-            <div role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800">
+            <div ref={feedbackRef} role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800">
               {errorMsg}
             </div>
           )}

@@ -68,7 +68,7 @@ export async function fetchSupabaseWorkspaceBootStatus(): Promise<WorkspaceBootS
     };
   }
   const { data: cfg, error: cfgErr } = await supabase.rpc('is_workspace_configured');
-  if (cfgErr) return { isConfigured: false, disableLegacyOfflineModes: false };
+  if (cfgErr) throw cfgErr;
   return { isConfigured: Boolean(cfg), disableLegacyOfflineModes: false };
 }
 
@@ -153,7 +153,8 @@ export async function fetchSupabaseProfile(uid: string): Promise<UserProfile | n
     .eq('id', uid)
     .maybeSingle();
 
-  if (error || !data) return null;
+  if (error) throw error;
+  if (!data) return null;
   return {
     uid: String(data.id),
     email: String(data.email ?? (data.phone_last4 ? `***${data.phone_last4}` : '')),
@@ -424,10 +425,12 @@ export async function updateSupabaseUserLanguage(uid: string, lang: Language): P
 
 export async function getSupabaseMfaState(): Promise<SupabaseMfaState> {
   const supabase = getSupabaseClient();
-  const [{ data: aal }, { data: factors }] = await Promise.all([
+  const [{ data: aal, error: aalErr }, { data: factors, error: factorsErr }] = await Promise.all([
     supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
     supabase.auth.mfa.listFactors(),
   ]);
+  if (aalErr) throw aalErr;
+  if (factorsErr) throw factorsErr;
 
   const verifiedTotpFactors = (factors?.totp ?? [])
     .filter((f) => f.status === 'verified')

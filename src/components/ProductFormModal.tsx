@@ -17,6 +17,7 @@ import { mapInventoryErrorCode } from '../utils/localStateEngine';
 import { t, translateEnumLabel } from '../i18n/translations';
 import { RegisterProductPayload } from '../types/erpPayloads';
 import { formatPhase2Error } from '../services/supabasePhase2';
+import { useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface ProductFormModalProps {
   language: Language;
@@ -131,6 +132,7 @@ export function ProductFormModal({
   );
   const [serialsRaw, setSerialsRaw] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollToFeedback<HTMLDivElement>(error);
   const [submitting, setSubmitting] = useState(false);
 
   const isPump = equipmentType === EquipmentType.WATER_PUMP;
@@ -304,7 +306,7 @@ export function ProductFormModal({
 
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5">
           {error && (
-            <div role="alert" className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
+            <div ref={errorRef} role="alert" className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
               {error}
             </div>
           )}

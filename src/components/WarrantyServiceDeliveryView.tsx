@@ -59,6 +59,7 @@ import {
 } from '../services/supabasePhase4';
 import { QrScannerModal } from './QrScannerModal';
 import { QrLabelPrintModal, PrintableQrLabelItem } from './QrLabelPrintModal';
+import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 
 interface WarrantyServiceDeliveryViewProps {
   language: Language;
@@ -122,6 +123,8 @@ export function WarrantyServiceDeliveryView({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(noticeMsg, errorMsg);
+  const modalFeedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg);
 
   const canViewCosts = roleCanViewCosts(currentUser.role);
   const isAdminOrGm =
@@ -899,15 +902,30 @@ export function WarrantyServiceDeliveryView({
       )}
 
       {noticeMsg && (
-        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800 no-print">
+        <div
+          ref={feedbackRef}
+          role="status"
+          className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800 no-print"
+        >
           {noticeMsg}
         </div>
       )}
-      {errorMsg && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-800 no-print">
-          {errorMsg}
-        </div>
-      )}
+      {errorMsg &&
+        !claimModalOpen &&
+        !decideTarget &&
+        !resolveTarget &&
+        !serviceModalOpen &&
+        !dnModalOpen &&
+        !confirmDnTarget &&
+        !cancelDnTarget && (
+          <div
+            ref={feedbackRef}
+            role="alert"
+            className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-800 no-print"
+          >
+            {errorMsg}
+          </div>
+        )}
 
       {/* Tabs + Search Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
@@ -923,7 +941,10 @@ export function WarrantyServiceDeliveryView({
             <button
               key={id}
               type="button"
-              onClick={() => setActiveTab(id)}
+              onClick={() => {
+                setActiveTab(id);
+                scrollToTop();
+              }}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === id
                   ? 'bg-[#0B0C0E] text-[#FACC15]'
@@ -1590,7 +1611,7 @@ export function WarrantyServiceDeliveryView({
             </div>
             <form onSubmit={handleCreateClaimSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -1686,7 +1707,7 @@ export function WarrantyServiceDeliveryView({
             </div>
             <form onSubmit={handleDecideSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -1771,7 +1792,7 @@ export function WarrantyServiceDeliveryView({
             </div>
             <form onSubmit={handleResolveSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -1872,7 +1893,7 @@ export function WarrantyServiceDeliveryView({
             </div>
             <form onSubmit={handleRecordServiceSubmit} className="p-6 overflow-y-auto space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -2134,7 +2155,7 @@ export function WarrantyServiceDeliveryView({
             </div>
             <form onSubmit={handleCreateDnSubmit} className="p-6 overflow-y-auto space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -2337,7 +2358,7 @@ export function WarrantyServiceDeliveryView({
             </div>
             <form onSubmit={handleConfirmDnSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -2417,7 +2438,7 @@ export function WarrantyServiceDeliveryView({
             </div>
             <form onSubmit={handleCancelDnSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}

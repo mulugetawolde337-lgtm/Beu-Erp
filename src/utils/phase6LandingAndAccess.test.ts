@@ -185,3 +185,67 @@ test('Simplified entry flow: single Sign In CTA, zero Request Access, forced pas
   assert.match(envExample, /VITE_SUPABASE_URL=/);
   assert.match(envExample, /VITE_SUPABASE_ANON_KEY=/);
 });
+
+test('scrollToTop and scrollElementToFeedback operate cleanly with reduced-motion support', async () => {
+  const { scrollToTop, scrollElementToFeedback } = await import('./scrollFeedback');
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const originalDocument = (globalThis as { document?: unknown }).document;
+  const calls: Array<{ type: string; arg: unknown }> = [];
+
+  (globalThis as { window?: unknown }).window = {
+    scrollTo: (opts: unknown) => calls.push({ type: 'scrollTo', arg: opts }),
+    matchMedia: () => ({ matches: true }),
+  };
+  (globalThis as { document?: unknown }).document = {
+    documentElement: { scrollTop: 320 },
+    body: { scrollTop: 120 },
+  };
+
+  try {
+    scrollToTop();
+    assert.deepEqual(calls[0], {
+      type: 'scrollTo',
+      arg: { top: 0, left: 0, behavior: 'auto' },
+    });
+    assert.equal((globalThis as { document: { documentElement: { scrollTop: number } } }).document.documentElement.scrollTop, 0);
+    assert.equal((globalThis as { document: { body: { scrollTop: number } } }).document.body.scrollTop, 0);
+
+    let scrolledIntoView: unknown = null;
+    scrollElementToFeedback({
+      scrollIntoView: (opts?: unknown) => {
+        scrolledIntoView = opts;
+      },
+    } as unknown as HTMLElement);
+    assert.deepEqual(scrolledIntoView, { behavior: 'auto', block: 'center', inline: 'nearest' });
+  } finally {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+    if (originalDocument === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = originalDocument;
+    }
+  }
+});
+
+test('Session resilience and scroll-to-top / feedback scrolling are wired in App shell', () => {
+  const root = process.cwd();
+  const appTsx = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  const erpApp = fs.readFileSync(path.join(root, 'src/components/AuthenticatedErpApp.tsx'), 'utf8');
+  const supaAuth = fs.readFileSync(path.join(root, 'src/services/supabaseAuth.ts'), 'utf8');
+  const salesView = fs.readFileSync(path.join(root, 'src/components/SalesCustomersView.tsx'), 'utf8');
+
+  assert.match(appTsx, /onSessionAuthenticated=/);
+  assert.match(appTsx, /onSessionCleared=/);
+  assert.match(appTsx, /scrollToTop\(\)/);
+  assert.match(erpApp, /TOKEN_REFRESHED.*SIGNED_IN|SIGNED_IN.*TOKEN_REFRESHED/);
+  assert.match(erpApp, /errSessionExpired/);
+  assert.match(erpApp, /handleSelectView/);
+  assert.match(supaAuth, /if \(error\) throw error;/);
+  assert.match(supaAuth, /if \(aalErr\) throw aalErr;/);
+  assert.match(salesView, /modalFeedbackRef/);
+});
+

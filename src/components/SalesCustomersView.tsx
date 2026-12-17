@@ -48,6 +48,7 @@ import {
 import { RolePermissions } from '../utils/rbac';
 import { OfflineSaleDraft } from '../utils/offlineDraftQueue';
 import { formatPhase2Error } from '../services/supabasePhase2';
+import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 import {
   getCustomerStatementSupabase,
   updateCustomerCreditLimitSupabase,
@@ -188,6 +189,8 @@ export function SalesCustomersView({
   const [sellerFilter, setSellerFilter] = useState<string>('all');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const feedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg);
+  const modalFeedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg);
 
   // Create Customer Modal
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
@@ -729,6 +732,31 @@ export function SalesCustomersView({
         </div>
       </div>
 
+      {errorMsg &&
+        !customerModalOpen &&
+        !saleModalOpen &&
+        !convertTarget &&
+        !payTarget &&
+        !finalizeTarget &&
+        !creditNoteTarget &&
+        !creditLimitTarget && (
+          <div
+            ref={feedbackRef}
+            role="alert"
+            className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium flex items-center justify-between gap-3 no-print"
+          >
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              aria-label={t(language, 'close')}
+              className="text-red-700 hover:text-red-950 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 no-print">
         <div className="bg-white border border-neutral-200 rounded-xl p-5">
@@ -794,11 +822,6 @@ export function SalesCustomersView({
               </button>
             )}
           </div>
-          {errorMsg && (
-            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-              {errorMsg}
-            </div>
-          )}
           <div className="divide-y divide-amber-200/70 bg-white/80 rounded-lg border border-amber-200/80">
             {offlineDrafts.map((draft) => (
               <div
@@ -834,7 +857,10 @@ export function SalesCustomersView({
       <div className="flex flex-wrap items-center gap-6 border-b border-neutral-200 no-print">
         <button
           type="button"
-          onClick={() => setActiveTab('sales')}
+          onClick={() => {
+            setActiveTab('sales');
+            scrollToTop();
+          }}
           className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'sales'
               ? 'border-[#0B0C0E] text-[#0B0C0E]'
@@ -845,7 +871,10 @@ export function SalesCustomersView({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('sellers')}
+          onClick={() => {
+            setActiveTab('sellers');
+            scrollToTop();
+          }}
           className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'sellers'
               ? 'border-[#0B0C0E] text-[#0B0C0E]'
@@ -856,7 +885,10 @@ export function SalesCustomersView({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('customers')}
+          onClick={() => {
+            setActiveTab('customers');
+            scrollToTop();
+          }}
           className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'customers'
               ? 'border-[#0B0C0E] text-[#0B0C0E]'
@@ -1316,7 +1348,7 @@ export function SalesCustomersView({
             </div>
             <form onSubmit={handleCustomerSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -1450,7 +1482,7 @@ export function SalesCustomersView({
                 </div>
               )}
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -1853,7 +1885,7 @@ export function SalesCustomersView({
             </div>
             <form onSubmit={handleConvertSubmit} className="p-6 overflow-y-auto space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -1950,7 +1982,7 @@ export function SalesCustomersView({
             </div>
             <form onSubmit={handlePaymentSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -2046,7 +2078,7 @@ export function SalesCustomersView({
             </div>
             <form onSubmit={handleFinalizeSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -2127,7 +2159,7 @@ export function SalesCustomersView({
             </div>
             <form onSubmit={handleCreditNoteSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
@@ -2391,7 +2423,7 @@ export function SalesCustomersView({
             </div>
             <form onSubmit={handleUpdateCreditLimitSubmit} className="p-6 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                <div ref={modalFeedbackRef} role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {errorMsg}
                 </div>
               )}
