@@ -596,9 +596,50 @@ export async function receivePurchaseOrderPartialSupabase(params: {
 }): Promise<{ receiptNumber: string; status: ImportOrderStatus; receiptLandedEtb: number }> {
   assertOnlineForServerConfirmation();
   const supabase = getSupabaseClient();
+
+  const { data: liveLines, error: linesErr } = await supabase
+    .from('purchase_order_lines')
+    .select('id, product_id, quantity, received_quantity')
+    .eq('purchase_order_id', params.poId);
+  if (linesErr) throw new Error(linesErr.message);
+
+  const liveLineMap = new Map(
+    (liveLines ?? []).map((row) => [
+      String(row.id),
+      {
+        id: String(row.id),
+        productId: String(row.product_id),
+        remaining: Math.max(0, Number(row.quantity ?? 0) - Number(row.received_quantity ?? 0)),
+      },
+    ]),
+  );
+
+  const normalizedItems = params.receiptItems
+    .map((item) => {
+      const matchedLine =
+        (item.poLineId ? liveLineMap.get(item.poLineId) : undefined) ??
+        Array.from(liveLineMap.values()).find(
+          (l) => l.productId === item.productId && l.remaining > 0,
+        );
+      if (matchedLine && item.quantity > matchedLine.remaining) {
+        throw new Error(
+          `OVER_RECEIPT_BLOCKED: Requested ${item.quantity} units but only ${matchedLine.remaining} remaining on line.`,
+        );
+      }
+      return {
+        ...item,
+        poLineId: matchedLine?.id ?? item.poLineId,
+      };
+    })
+    .filter((item) => item.quantity > 0);
+
+  if (normalizedItems.length === 0) {
+    throw new Error('NO_QUANTITIES_RECEIVED');
+  }
+
   const { data, error } = await supabase.rpc('receive_purchase_order_partial_server', {
     p_po_id: params.poId,
-    p_receipt_items: params.receiptItems,
+    p_receipt_items: normalizedItems,
     p_received_date: params.receivedDate ?? null,
     p_notes: params.notes ?? '',
   });

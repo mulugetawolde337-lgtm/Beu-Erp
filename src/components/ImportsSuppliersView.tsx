@@ -512,8 +512,9 @@ export function ImportsSuppliersView({
     setReceiveSerialInputs({});
     const initialQtys: Record<string, string> = {};
     for (const item of order.items) {
+      const lineKey = item.id || item.productId;
       const remaining = Math.max(0, item.quantity - (item.receivedQuantity ?? 0));
-      initialQtys[item.productId] = String(remaining);
+      initialQtys[lineKey] = String(remaining);
     }
     setReceiveQtys(initialQtys);
     setReceiveDate(new Date().toISOString().slice(0, 10));
@@ -534,16 +535,21 @@ export function ImportsSuppliersView({
     }> = [];
 
     for (const item of receiveTarget.items) {
-      const raw = receiveSerialInputs[item.productId] ?? '';
+      const lineKey = item.id || item.productId;
+      const remaining = Math.max(0, item.quantity - (item.receivedQuantity ?? 0));
+      if (supabaseMode && remaining <= 0) {
+        continue;
+      }
+
+      const raw = receiveSerialInputs[lineKey] ?? '';
       const serials = raw
         .split(/[\n,;]+/)
         .map((s) => s.trim())
         .filter(Boolean);
       serialMap[item.productId] = serials;
 
-      const remaining = Math.max(0, item.quantity - (item.receivedQuantity ?? 0));
       const qtyNow = supabaseMode
-        ? Math.max(0, Math.trunc(Number(receiveQtys[item.productId] ?? remaining) || 0))
+        ? Math.max(0, Math.trunc(Number(receiveQtys[lineKey] ?? remaining) || 0))
         : item.quantity;
 
       if (qtyNow > remaining) {
@@ -1845,13 +1851,14 @@ export function ImportsSuppliersView({
               )}
 
               {receiveTarget.items.map((item) => {
+                const lineKey = item.id || item.productId;
                 const alreadyRec = item.receivedQuantity ?? 0;
                 const remaining = Math.max(0, item.quantity - alreadyRec);
                 const qtyNow = supabaseMode
-                  ? Math.max(0, Math.trunc(Number(receiveQtys[item.productId] ?? remaining) || 0))
+                  ? Math.max(0, Math.trunc(Number(receiveQtys[lineKey] ?? remaining) || 0))
                   : item.quantity;
                 return (
-                  <div key={item.productId} className="p-4 rounded-lg border border-neutral-200 space-y-2">
+                  <div key={lineKey} className="p-4 rounded-lg border border-neutral-200 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-[#0B0C0E]">
                         {item.productName} ({item.modelNumber})
@@ -1870,18 +1877,18 @@ export function ImportsSuppliersView({
                           type="number"
                           min="0"
                           max={remaining}
-                          value={receiveQtys[item.productId] ?? String(remaining)}
+                          value={receiveQtys[lineKey] ?? String(remaining)}
                           onChange={(e) =>
                             setReceiveQtys((prev) => ({
                               ...prev,
-                              [item.productId]: e.target.value,
+                              [lineKey]: e.target.value,
                             }))
                           }
                           className="w-28 px-2.5 py-1.5 text-xs font-mono border border-neutral-300 rounded-lg"
                         />
                       </div>
                     )}
-                    {item.isSerialized && qtyNow > 0 && (
+                    {item.isSerialized && remaining > 0 && qtyNow > 0 && (
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label className="block text-[11px] font-medium text-neutral-600">
@@ -1889,7 +1896,7 @@ export function ImportsSuppliersView({
                           </label>
                           <button
                             type="button"
-                            onClick={() => setScanProductId(item.productId)}
+                            onClick={() => setScanProductId(lineKey)}
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B0C0E] hover:underline cursor-pointer"
                           >
                             <QrCode className="w-3.5 h-3.5" />
@@ -1899,11 +1906,11 @@ export function ImportsSuppliersView({
                         <textarea
                           rows={3}
                           required={qtyNow > 0}
-                          value={receiveSerialInputs[item.productId] ?? ''}
+                          value={receiveSerialInputs[lineKey] ?? ''}
                           onChange={(e) =>
                             setReceiveSerialInputs((prev) => ({
                               ...prev,
-                              [item.productId]: e.target.value,
+                              [lineKey]: e.target.value,
                             }))
                           }
                           placeholder={`Enter ${qtyNow} serial numbers (one per line or comma-separated)`}
