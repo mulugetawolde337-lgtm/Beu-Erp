@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   Building2,
+  Database,
   Minus,
 } from 'lucide-react';
 import {
@@ -39,6 +40,11 @@ interface DashboardViewProps {
   loading: boolean;
   onOpenDrilldown: (metric: DashboardDrilldownMetric) => void;
   onNavigate: (view: ActiveView) => void;
+  canSeedSampleCompany?: boolean;
+  seedingSample?: boolean;
+  sampleNotice?: string | null;
+  sampleError?: string | null;
+  onSeedSampleCompany?: () => void;
 }
 
 const PERIOD_OPTIONS: Array<{ id: DashboardPeriod; labelKey: TranslationKey }> = [
@@ -213,6 +219,11 @@ export function DashboardView({
   loading,
   onOpenDrilldown,
   onNavigate,
+  canSeedSampleCompany = false,
+  seedingSample = false,
+  sampleNotice = null,
+  sampleError = null,
+  onSeedSampleCompany,
 }: DashboardViewProps) {
   const [revealedCards, setRevealedCards] = useState<Record<string, boolean>>({});
   const isOwner = isOwnerDashboardRole(userRole);
@@ -497,9 +508,62 @@ export function DashboardView({
 
   const recentActivity = canSeeActivity ? (dashboard?.recent_activity ?? []).slice(0, 8) : [];
 
+  const hasOperationalActivity = Boolean(
+    kpis &&
+      (kpis.sales.current_etb !== 0 ||
+        kpis.gross_profit.current_etb !== 0 ||
+        kpis.receivables.current_etb !== 0 ||
+        kpis.cash_bank.current_etb !== 0 ||
+        kpis.payables.current_etb !== 0),
+  );
+
   return (
     <div className="space-y-6">
       {headerBlock('ownerDashboardSubtitle')}
+
+      {sampleNotice && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 font-medium"
+        >
+          {sampleNotice}
+        </div>
+      )}
+
+      {sampleError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-900 font-medium"
+        >
+          {sampleError}
+        </div>
+      )}
+
+      {canSeedSampleCompany && onSeedSampleCompany && !hasOperationalActivity && (
+        <section className="bg-white border border-neutral-200 rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <h2 className="font-display text-base font-bold text-[#0A0A0A]">
+              {t(language, 'loadSampleCompanyTitle')}
+            </h2>
+            <p className="text-xs sm:text-sm text-neutral-600">
+              {t(language, 'loadSampleCompanyDesc')}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={seedingSample}
+            onClick={onSeedSampleCompany}
+            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-[#FFC800] text-[#0A0A0A] text-xs sm:text-sm font-bold hover:bg-[#e6b400] disabled:opacity-60 transition-colors shrink-0 cursor-pointer"
+          >
+            <Database className="w-4 h-4" />
+            <span>
+              {seedingSample
+                ? t(language, 'loadingSampleCompany')
+                : t(language, 'loadSampleCompanyBtn')}
+            </span>
+          </button>
+        </section>
+      )}
 
       {/* 6 Plain-Word KPI Cards */}
       <section aria-label="Key business metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

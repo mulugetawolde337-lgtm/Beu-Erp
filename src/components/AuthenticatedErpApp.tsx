@@ -173,6 +173,8 @@ import {
   getProfitAndLossReportSupabase,
   getTrialBalanceReportSupabase,
 } from '../services/supabasePhase5';
+import { seedSupabaseSampleCompanyData } from '../services/supabaseSampleData';
+import { formatPhase2Error } from '../services/supabasePhase2';
 import { getSupabaseClient, getSupabaseConfigStatus } from '../lib/supabase';
 import { roleRequiresMfa } from '../utils/roleMapping';
 import {
@@ -258,6 +260,8 @@ export default function AuthenticatedErpApp({
   const [connectionOk, setConnectionOk] = useState(true);
   const [loadingData, setLoadingData] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [sampleSeedNotice, setSampleSeedNotice] = useState<string | null>(null);
+  const [sampleSeedError, setSampleSeedError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeView, setActiveView] = useState<ActiveView>('dashboard');
   const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriod>('month');
@@ -1448,6 +1452,35 @@ export default function AuthenticatedErpApp({
     }
   };
 
+  const runSeedSampleCompany = async (rethrow = false) => {
+    if (
+      !userProfile ||
+      userProfile.role !== UserRole.SUPER_ADMIN ||
+      isLocalModeRef.current ||
+      !supabaseEnabled
+    ) {
+      return;
+    }
+    setSeeding(true);
+    setSampleSeedNotice(null);
+    setSampleSeedError(null);
+    try {
+      const res = await seedSupabaseSampleCompanyData();
+      invalidateDashboardCache();
+      await refreshSupabaseData(userProfile);
+      setSampleSeedNotice(
+        t(language, res.alreadyLoaded ? 'sampleCompanyAlreadyLoaded' : 'sampleCompanyLoadedNotice'),
+      );
+    } catch (err) {
+      setSampleSeedError(formatPhase2Error(err, language));
+      if (rethrow) throw err;
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleSeedSampleCompany = () => runSeedSampleCompany(false);
+
   const handleRegisterProduct = async (payload: RegisterProductPayload) => {
     if (!userProfile) return;
     if (isLocalModeRef.current) {
@@ -2571,6 +2604,13 @@ export default function AuthenticatedErpApp({
                     setActiveView('dashboard_drilldown');
                   }}
                   onNavigate={handleSelectView}
+                  canSeedSampleCompany={
+                    userProfile.role === UserRole.SUPER_ADMIN && supabaseEnabled && !isLocalMode
+                  }
+                  seedingSample={seeding}
+                  sampleNotice={sampleSeedNotice}
+                  sampleError={sampleSeedError}
+                  onSeedSampleCompany={() => void handleSeedSampleCompany()}
                 />
               )}
 
@@ -2599,6 +2639,10 @@ export default function AuthenticatedErpApp({
                   supabaseMode={supabaseEnabled && !isLocalMode}
                   seeding={seeding}
                   onSeedCatalog={handleSeedCatalog}
+                  canSeedSampleCompany={
+                    userProfile.role === UserRole.SUPER_ADMIN && supabaseEnabled && !isLocalMode
+                  }
+                  onSeedSampleCompany={() => void handleSeedSampleCompany()}
                   onOpenRegisterProduct={() => {
                     setEditingProduct(null);
                     setProductModalOpen(true);
@@ -2829,6 +2873,8 @@ export default function AuthenticatedErpApp({
                     language={language}
                     financialSettings={financialSettings}
                     onDataMutated={() => refreshSupabaseData(userProfile)}
+                    onSeedSampleCompany={() => runSeedSampleCompany(true)}
+                    seedingSample={seeding}
                   />
                 ) : (
                   <div className="bg-white border border-neutral-200 rounded-xl p-8">

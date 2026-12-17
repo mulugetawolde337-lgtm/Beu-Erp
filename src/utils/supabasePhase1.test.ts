@@ -196,6 +196,24 @@ test('staff-admin edge function and migration 022 distinguish config/RLS errors 
   assert.match(mig022, /CREATE\s+POLICY\s+audit_log_service_role_all\s+ON\s+public\.audit_log/i);
 });
 
+test('Cloud sample company seeder imports all stock via PO receipts with zero unjournaled opening stock', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+
+  const seedSrc = readFileSync(
+    resolve(process.cwd(), 'src/services/supabaseSampleData.ts'),
+    'utf8',
+  );
+  assert.match(seedSrc, /quantityOnHand:\s*0/);
+  assert.match(seedSrc, /createPurchaseOrderV2Supabase/);
+  assert.match(seedSrc, /receivePurchaseOrderPartialSupabase/);
+  assert.match(seedSrc, /finalizeInvoiceSupabase/);
+  assert.match(seedSrc, /confirmDeliveryNoteSupabase/);
+  assert.match(seedSrc, /recordServiceSupabase/);
+  assert.match(seedSrc, /resolveWarrantyClaimSupabase/);
+  assert.match(seedSrc, /createExpenseSupabase/);
+});
+
 test('local employee creation supports phone-only and email+phone staff without errAuthGeneric', async () => {
   const admin: RoleScopedWorkspaceCache['profile'] = {
     uid: 'admin-1',

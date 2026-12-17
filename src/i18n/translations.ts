@@ -151,6 +151,15 @@ export const TRANSLATIONS = {
     dashboardSubtitle: 'Live inventory health, valuation, and warehouse activity',
     loadStarterCatalog: 'Load Starter Catalog (8 Models: Generators & Pumps)',
     loadingCatalog: 'Loading catalog...',
+    loadSampleCompanyTitle: 'Load Sample Company Data',
+    loadSampleCompanyDesc:
+      'Populate realistic generators, water pumps, suppliers, import orders with landed costs, invoices, deliveries, warranties, and balanced accounting entries.',
+    loadSampleCompanyBtn: 'Load Sample Company Data',
+    loadingSampleCompany: 'Populating sample company data...',
+    sampleCompanyLoadedNotice:
+      'Sample company data loaded successfully across inventory, imports, sales, deliveries, warranties, and accounting.',
+    sampleCompanyAlreadyLoaded:
+      'Your workspace already contains operational records. Sample data was not duplicated.',
     kpiTotalUnits: 'Total Equipment Units',
     kpiAvailableUnits: 'Available for Sale',
     kpiReservedUnits: 'Reserved Units',
@@ -1253,6 +1262,15 @@ export const TRANSLATIONS = {
     dashboardSubtitle: 'ቀጥታ የክምችት ሁኔታ፣ የገንዘብ ግምት እና የመጋዘን እንቅስቃሴ',
     loadStarterCatalog: 'የመነሻ ካታሎግ ጫን (8 ሞዴሎች፦ ጀነሬተር እና ውሃ ፓምፕ)',
     loadingCatalog: 'በመጫን ላይ...',
+    loadSampleCompanyTitle: 'የናሙና ኩባንያ መረጃ ይጫኑ',
+    loadSampleCompanyDesc:
+      'የተሟላ የጀነሬተር እና የውሃ ፓምፕ ካታሎግ፣ አቅራቢዎች፣ የውጭ ግዥ ትዕዛዞች፣ የደንበኛ ደረሰኞች፣ ማድረሻ ሰነዶች፣ ዋስትና እና የተመጣጠነ የሂሳብ መዝገብ ይጫኑ።',
+    loadSampleCompanyBtn: 'የናሙና ኩባንያ መረጃ ጫን',
+    loadingSampleCompany: 'የናሙና ኩባንያ መረጃ በመጫን ላይ...',
+    sampleCompanyLoadedNotice:
+      'የናሙና ኩባንያ መረጃ በክምችት፣ ግዥ፣ ሽያጭ፣ ማድረሻ፣ ዋስትና እና ሂሳብ ላይ በተሳካ ሁኔታ ተጭኗል።',
+    sampleCompanyAlreadyLoaded:
+      'መለያዎ ቀድሞውኑ የስራ መዝገቦች ስላሉት የናሙና መረጃው በድጋሚ አልተጫነም።',
     kpiTotalUnits: 'ጠቅላላ መሳሪያዎች',
     kpiAvailableUnits: 'ለሽያጭ ዝግጁ',
     kpiReservedUnits: 'የተያዙ (Reserved)',

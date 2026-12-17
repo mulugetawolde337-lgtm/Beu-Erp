@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Archive,
   CheckCircle2,
+  Database,
   Download,
   FileSpreadsheet,
   HardDrive,
@@ -55,6 +56,8 @@ interface AdminBackupRestoreViewProps {
   language: Language;
   financialSettings: FinancialSettings;
   onDataMutated: () => Promise<void>;
+  onSeedSampleCompany?: () => Promise<void>;
+  seedingSample?: boolean;
 }
 
 type AdminTab = 'backup' | 'restore' | 'cleanup' | 'csv';
@@ -79,6 +82,8 @@ export function AdminBackupRestoreView({
   language,
   financialSettings,
   onDataMutated,
+  onSeedSampleCompany,
+  seedingSample = false,
 }: AdminBackupRestoreViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('backup');
   const [busy, setBusy] = useState(false);
@@ -543,6 +548,42 @@ export function AdminBackupRestoreView({
                 </button>
               </div>
             </div>
+
+            {onSeedSampleCompany && (
+              <div className="bg-white border border-neutral-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="font-display text-base font-bold text-[#0B0C0E] flex items-center gap-2">
+                    <Database className="w-4 h-4 text-[#CA8A04]" />
+                    <span>{t(language, 'loadSampleCompanyTitle')}</span>
+                  </h2>
+                  <p className="text-xs text-neutral-600">
+                    {t(language, 'loadSampleCompanyDesc')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy || seedingSample}
+                  onClick={async () => {
+                    setErrorMsg(null);
+                    setNoticeMsg(null);
+                    try {
+                      await onSeedSampleCompany();
+                      setNoticeMsg(t(language, 'sampleCompanyLoadedNotice'));
+                    } catch (err) {
+                      setErrorMsg(formatPhase2Error(err, language));
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B0C0E] text-[#FACC15] text-xs font-bold hover:bg-neutral-800 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>
+                    {seedingSample
+                      ? t(language, 'loadingSampleCompany')
+                      : t(language, 'loadSampleCompanyBtn')}
+                  </span>
+                </button>
+              </div>
+            )}
 
             {/* Backup History */}
             <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
