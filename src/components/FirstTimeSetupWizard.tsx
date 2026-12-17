@@ -14,12 +14,11 @@ import { Language } from '../types/erp';
 import { t, TranslationKey } from '../i18n/translations';
 import {
   isValidOptionalCompanyEmail,
-  mapFirebaseAuthErrorCode,
   validateEmailFormat,
   validatePasswordStrength,
 } from '../utils/authSecurity';
 import { mapSupabaseAuthError } from '../utils/supabaseAuthSecurity';
-import { CompleteFirstTimeSetupPayload } from '../services/erpFirestore';
+import { CompleteFirstTimeSetupPayload } from '../types/erpPayloads';
 import { BrandLogo } from './BrandLogo';
 
 interface FirstTimeSetupWizardProps {
@@ -57,8 +56,7 @@ export function FirstTimeSetupWizard({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [step2ErrorKey, setStep2ErrorKey] = useState<TranslationKey | null>(null);
 
-  // Step 3: Finish (server-authoritative Supabase when configured, else offline fallback)
-  const [useLocalOnly, setUseLocalOnly] = useState(!supabaseConfigured && !legacyModesDisabled);
+  // Step 3: Finish (server-authoritative Supabase)
   const [saving, setSaving] = useState(false);
   const [step3Error, setStep3Error] = useState<string | null>(null);
 
@@ -116,12 +114,10 @@ export function FirstTimeSetupWizard({
         adminEmail: adminEmail.trim().toLowerCase(),
         adminPassword,
         preferredLanguage: language,
-        useLocalOnly: !supabaseConfigured && !legacyModesDisabled ? useLocalOnly : false,
+        useLocalOnly: false,
       });
     } catch (err) {
-      const fbKey = mapFirebaseAuthErrorCode(err);
-      const mappedKey = fbKey !== 'errAuthGeneric' ? fbKey : mapSupabaseAuthError(err);
-      setStep3Error(t(language, mappedKey));
+      setStep3Error(t(language, mapSupabaseAuthError(err)));
     } finally {
       setSaving(false);
     }
@@ -546,26 +542,6 @@ export function FirstTimeSetupWizard({
                     </span>
                   </div>
                 </div>
-
-                {!supabaseConfigured && !legacyModesDisabled && (
-                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-neutral-200 bg-[#F9FAFB] cursor-pointer">
-                    <input
-                      id="setup-offline-local"
-                      type="checkbox"
-                      checked={useLocalOnly}
-                      onChange={(e) => setUseLocalOnly(e.target.checked)}
-                      className="w-4 h-4 mt-0.5 accent-[#0B0C0E] rounded shrink-0"
-                    />
-                    <span className="text-xs leading-relaxed">
-                      <span className="font-semibold text-[#0B0C0E] block">
-                        {t(language, 'setupOfflineToggleLabel')}
-                      </span>
-                      <span className="text-neutral-600 block mt-0.5">
-                        {t(language, 'setupOfflineToggleHint')}
-                      </span>
-                    </span>
-                  </label>
-                )}
 
                 <div className="pt-2 flex items-center justify-between gap-3">
                   <button

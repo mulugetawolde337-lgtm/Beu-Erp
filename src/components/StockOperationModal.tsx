@@ -11,7 +11,7 @@ import {
 import { mapInventoryErrorCode } from '../utils/localStateEngine';
 import { t } from '../i18n/translations';
 import { RolePermissions } from '../utils/rbac';
-import { ExecuteStockMovementPayload } from '../services/erpFirestore';
+import { ExecuteStockMovementPayload } from '../types/erpPayloads';
 import { formatPhase2Error } from '../services/supabasePhase2';
 import { QrScannerModal } from './QrScannerModal';
 

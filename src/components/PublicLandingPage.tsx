@@ -6,6 +6,8 @@ import {
   BarChart3,
   Calculator,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FileCheck2,
   Hash,
   Lock,
@@ -23,6 +25,12 @@ import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ResilientImage } from './ResilientImage';
 import { PlatformShowcase } from './PlatformShowcase';
+import heroPlantImg from '../assets/images/hero_industrial_plant_1797445566019.jpg';
+import showroomEquipImg from '../assets/images/showroom_industrial_equip_1797445566107.jpg';
+import ctaPowerStationImg from '../assets/images/cta_power_station_dusk_1797445567279.jpg';
+import dashboardBayImg from '../assets/images/dashboard_industrial_bay_bg_1797327225112.jpg';
+import logisticsDepotImg from '../assets/images/logistics_depot_backdrop_1797327223709.jpg';
+import warehouseBayOpsImg from '../assets/images/warehouse_bay_operations_1797445565839.jpg';
 
 interface PublicLandingPageProps {
   language: Language;
@@ -34,17 +42,17 @@ const BEU_TECH_URL = 'https://www.beutech.com.et/';
 
 const HERO_SLIDES = [
   {
-    src: '/src/assets/images/hero_industrial_plant_1797445566019.jpg',
+    src: heroPlantImg,
     alt: 'Industrial equipment and power plant installation',
     fallbackTitle: 'BEU ERP Industrial Plant',
   },
   {
-    src: '/src/assets/images/showroom_industrial_equip_1797445566107.jpg',
+    src: showroomEquipImg,
     alt: 'Modern industrial equipment showroom floor',
     fallbackTitle: 'BEU ERP Equipment Showroom',
   },
   {
-    src: '/src/assets/images/cta_power_station_dusk_1797445567279.jpg',
+    src: ctaPowerStationImg,
     alt: 'Heavy-duty industrial operations site at dusk',
     fallbackTitle: 'BEU ERP Operations Site',
   },
@@ -145,7 +153,7 @@ export function PublicLandingPage({
   ];
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#0A0A0A] flex flex-col pb-20 md:pb-0">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#0A0A0A] flex flex-col">
       {/* Compact Sticky Navigation Bar */}
       <header
         className={`fixed top-0 inset-x-0 z-40 transition-colors duration-200 ${
@@ -301,15 +309,15 @@ export function PublicLandingPage({
                   ? { duration: 0 }
                   : { duration: 1.05, ease: [0.16, 1, 0.3, 1] }
               }
-              className="flex h-full w-[300%] scale-y-105"
+              className="flex h-full w-[300%]"
             >
               {HERO_SLIDES.map((slide) => (
-                <div key={slide.src} className="w-1/3 h-full shrink-0">
+                <div key={slide.fallbackTitle} className="w-1/3 h-full shrink-0">
                   <ResilientImage
                     src={slide.src}
                     alt={slide.alt}
                     loading="eager"
-                    className="w-full h-full object-cover object-center"
+                    className="w-full h-full object-cover object-center brightness-[1.06] contrast-[1.05]"
                     fallbackTitle={slide.fallbackTitle}
                   />
                 </div>
@@ -317,18 +325,14 @@ export function PublicLandingPage({
             </motion.div>
           </motion.div>
 
-          {/* Layered Contrast Scrims & Subtle Yellow Accent Lighting */}
+          {/* Focused Left-Side Readability Scrim — Keeps Equipment Photography Crisp & Visible */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/95 via-[#0A0A0A]/80 to-[#0A0A0A]/45 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/82 via-[#0A0A0A]/45 to-transparent pointer-events-none"
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/25 to-[#0A0A0A]/50 pointer-events-none"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute -bottom-32 -left-24 w-[480px] h-[480px] rounded-full bg-[#FFC800]/12 blur-3xl pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/65 via-transparent to-[#0A0A0A]/25 pointer-events-none"
           />
 
           {/* Spacer top for vertical centering on desktop */}
@@ -408,11 +412,21 @@ export function PublicLandingPage({
             </a>
 
             <div className="flex items-center gap-2" role="group" aria-label="Hero background photos">
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveHeroSlide((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)
+                }
+                aria-label="Previous slide"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-md border border-white/25 bg-[#0A0A0A]/55 text-white hover:border-[#FFC800] hover:text-[#FFC800] transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
               {HERO_SLIDES.map((slide, idx) => {
                 const isActive = idx === activeHeroSlide;
                 return (
                   <button
-                    key={slide.src}
+                    key={slide.fallbackTitle}
                     type="button"
                     onClick={() => setActiveHeroSlide(idx)}
                     aria-label={`Background ${idx + 1} of ${HERO_SLIDES.length}`}
@@ -421,12 +435,20 @@ export function PublicLandingPage({
                   >
                     <span
                       className={`block h-[3px] transition-all duration-300 ${
-                        isActive ? 'w-9 bg-[#FFC800]' : 'w-5 bg-white/35 hover:bg-white/60'
+                        isActive ? 'w-9 bg-[#FFC800]' : 'w-5 bg-white/55 hover:bg-white/85'
                       }`}
                     />
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => setActiveHeroSlide((prev) => (prev + 1) % HERO_SLIDES.length)}
+                aria-label="Next slide"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-md border border-white/25 bg-[#0A0A0A]/55 text-white hover:border-[#FFC800] hover:text-[#FFC800] transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </section>
@@ -466,14 +488,14 @@ export function PublicLandingPage({
             >
               <div className="lg:col-span-6 relative min-h-[250px] sm:min-h-[340px] lg:min-h-full overflow-hidden bg-[#0A0A0A] group">
                 <ResilientImage
-                  src="/src/assets/images/dashboard_industrial_bay_bg_1797327225112.jpg"
+                  src={dashboardBayImg}
                   alt="Generator and solar water pump warehouse bay"
-                  className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                  className="w-full h-full object-cover brightness-[1.04] contrast-[1.03] transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                   fallbackTitle="Serial-Number Warehouse Bay"
                 />
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/60 via-transparent to-transparent pointer-events-none"
+                  className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/35 via-transparent to-transparent pointer-events-none"
                 />
               </div>
 
@@ -517,14 +539,14 @@ export function PublicLandingPage({
               >
                 <div className="relative h-60 sm:h-72 overflow-hidden group">
                   <ResilientImage
-                    src="/src/assets/images/logistics_depot_backdrop_1797327223709.jpg"
+                    src={logisticsDepotImg}
                     alt="Shipping containers and heavy generator cargo at logistics port"
-                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover brightness-[1.04] contrast-[1.03] transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                     fallbackTitle="Import Containers & Cargo"
                   />
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/25 to-transparent pointer-events-none"
+                    className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/75 via-[#0A0A0A]/15 to-transparent pointer-events-none"
                   />
                 </div>
                 <div className="p-6 sm:p-9 flex-1 flex flex-col justify-center space-y-3.5">
@@ -550,14 +572,14 @@ export function PublicLandingPage({
               >
                 <div className="relative h-60 sm:h-72 overflow-hidden group">
                   <ResilientImage
-                    src="/src/assets/images/showroom_industrial_equip_1797445566107.jpg"
+                    src={showroomEquipImg}
                     alt="Modern industrial diesel generator and water pump showroom"
-                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover brightness-[1.04] contrast-[1.03] transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                     fallbackTitle="Industrial Equipment Showroom"
                   />
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none"
+                    className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent pointer-events-none"
                   />
                 </div>
                 <div className="p-6 sm:p-9 flex-1 flex flex-col justify-center space-y-3.5">
@@ -584,14 +606,14 @@ export function PublicLandingPage({
               className="relative rounded-2xl overflow-hidden bg-[#0A0A0A] text-white border border-neutral-800"
             >
               <ResilientImage
-                src="/src/assets/images/warehouse_bay_operations_1797445565839.jpg"
+                src={warehouseBayOpsImg}
                 alt="Technician inspecting diesel generator in modern numbered warehouse bay"
                 ariaHidden
-                className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+                className="absolute inset-0 w-full h-full object-cover brightness-[1.05] contrast-[1.04] pointer-events-none select-none"
               />
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/95 via-[#0A0A0A]/88 to-[#0A0A0A]/75 pointer-events-none"
+                className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/82 via-[#0A0A0A]/62 to-[#0A0A0A]/38 pointer-events-none"
               />
 
               <div className="relative z-10 p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
@@ -774,14 +796,14 @@ export function PublicLandingPage({
         {/* 6. FINAL CALL TO ACTION */}
         <section className="relative bg-[#0A0A0A] text-white overflow-hidden border-t border-white/10">
           <ResilientImage
-            src="/src/assets/images/cta_power_station_dusk_1797445567279.jpg"
+            src={ctaPowerStationImg}
             alt="Industrial power and equipment facility at dusk"
             ariaHidden
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+            className="absolute inset-0 w-full h-full object-cover brightness-[1.05] contrast-[1.04] pointer-events-none select-none"
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/95 via-[#0A0A0A]/80 to-[#0A0A0A]/70 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/80 via-[#0A0A0A]/52 to-[#0A0A0A]/38 pointer-events-none"
           />
 
           <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 lg:py-32 text-center space-y-6">
@@ -945,19 +967,6 @@ export function PublicLandingPage({
           </div>
         </div>
       </footer>
-
-      {/* Mobile Sticky Bottom CTA Bar (< 768px) */}
-      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-[#0A0A0A]/95 border-t border-white/15 px-3 py-2 backdrop-blur-sm">
-        <div className="max-w-md mx-auto">
-          <button
-            type="button"
-            onClick={onNavigateSignIn}
-            className="w-full min-h-[46px] px-4 py-2 rounded-lg bg-[#FFC800] text-[#0A0A0A] text-sm font-extrabold hover:bg-[#e6b400] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            {tPublic(language, 'heroSignInCta')}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

@@ -19,7 +19,6 @@ import {
 } from './localStateEngine';
 import {
   hashLocalPassword,
-  shouldFallbackToLocalSetup,
   verifyLocalPassword,
 } from './localAuth';
 import {
@@ -396,20 +395,15 @@ test('company profile update and water pump product lifecycle persist in local s
   assert.equal(editedPump.serialUnits[0].powerKva, 11);
 });
 
-test('local password hashing and Firebase fallback detection work deterministically', async () => {
+test('local password hashing works deterministically', async () => {
   const hashed = await hashLocalPassword('StrongPass@2026');
   assert.ok(hashed.salt.length >= 16);
   assert.ok(hashed.hash.startsWith('pbkdf2:') || hashed.hash.startsWith('sha256:'));
   assert.equal(await verifyLocalPassword('StrongPass@2026', hashed.salt, hashed.hash), true);
   assert.equal(await verifyLocalPassword('WrongPass@2026', hashed.salt, hashed.hash), false);
-
-  assert.equal(shouldFallbackToLocalSetup({ code: 'auth/operation-not-allowed' }), true);
-  assert.equal(shouldFallbackToLocalSetup(new Error('auth/network-request-failed')), true);
-  assert.equal(shouldFallbackToLocalSetup(new Error('Failed to fetch')), true);
-  assert.equal(shouldFallbackToLocalSetup({ code: 'auth/wrong-password' }), false);
 });
 
-test('offline setup, login, employee management, password updates, and starter catalog run locally without Firebase', async () => {
+test('offline setup, login, employee management, password updates, and starter catalog run locally', async () => {
   const setup = await applyLocalInitialSetup({
     companyName: 'Addis Power Systems PLC',
     companyEmail: 'info@addispower.et',

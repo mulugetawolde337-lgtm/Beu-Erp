@@ -14,8 +14,8 @@ import {
 import { Language } from '../types/erp';
 import { t, TranslationKey } from '../i18n/translations';
 import { tPublic } from '../i18n/publicTranslations';
-import { mapFirebaseAuthErrorCode, validateEmailFormat } from '../utils/authSecurity';
-import { parseSignInIdentifier } from '../utils/supabaseAuthSecurity';
+import { validateEmailFormat } from '../utils/authSecurity';
+import { mapSupabaseAuthError, parseSignInIdentifier } from '../utils/supabaseAuthSecurity';
 import { BrandLogo } from './BrandLogo';
 import { ResilientImage } from './ResilientImage';
 
@@ -107,7 +107,7 @@ export function SignInScreen({
       await onSendPasswordReset(email.trim());
       setResetSent(true);
     } catch (err) {
-      setLocalErrorKey(mapFirebaseAuthErrorCode(err));
+      setLocalErrorKey(mapSupabaseAuthError(err));
     } finally {
       setResetSending(false);
     }

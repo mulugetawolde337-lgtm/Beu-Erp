@@ -4,12 +4,11 @@ import { ALL_USER_ROLES, Language, UserRole } from '../types/erp';
 import { t, translateEnumLabel } from '../i18n/translations';
 import {
   generateStrongTempPassword,
-  mapFirebaseAuthErrorCode,
   validateEmailFormat,
   validatePasswordStrength,
 } from '../utils/authSecurity';
 import { mapSupabaseAuthError, normalizePhoneToE164 } from '../utils/supabaseAuthSecurity';
-import type { CreateEmployeePayload } from '../services/erpFirestore';
+import type { CreateEmployeePayload } from '../types/erpPayloads';
 
 export type ExtendedCreateEmployeePayload = CreateEmployeePayload & {
   phone?: string;
@@ -100,8 +99,7 @@ export function CreateEmployeeModal({
       } else if (err instanceof Error && err.message === 'UNAUTHORIZED_ROLE') {
         setError(t(language, 'errNoPermission'));
       } else {
-        const fbKey = mapFirebaseAuthErrorCode(err);
-        setError(t(language, fbKey !== 'errAuthGeneric' ? fbKey : mapSupabaseAuthError(err)));
+        setError(t(language, mapSupabaseAuthError(err)));
       }
     } finally {
       setSubmitting(false);

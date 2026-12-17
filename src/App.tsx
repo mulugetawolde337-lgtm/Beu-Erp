@@ -23,9 +23,6 @@ function hasSyncAuthSessionHint(): boolean {
       if (/^sb-.*-auth-token$/.test(key) && window.localStorage.getItem(key)) {
         return true;
       }
-      if (key.startsWith('firebase:authUser:') && window.localStorage.getItem(key)) {
-        return true;
-      }
     }
   } catch {
     return false;

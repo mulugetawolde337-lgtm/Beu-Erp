@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Archive,
   CheckCircle2,
-  Database,
   Download,
   FileSpreadsheet,
   HardDrive,
@@ -39,11 +38,7 @@ import {
   exportFullBackupPayloadSupabase,
   fetchBackupHistorySupabase,
   fetchStorageMetricsSupabase,
-  gatherLegacyMigrationSource,
   importCsvEntitiesSupabase,
-  importLegacyBatchSupabase,
-  LegacyMigrationReport,
-  LegacyMigrationSourceData,
   previewSafeCleanupSupabase,
   recordBackupExportMetadataSupabase,
   restoreBackupPayloadSupabase,
@@ -61,7 +56,7 @@ interface AdminBackupRestoreViewProps {
   onDataMutated: () => Promise<void>;
 }
 
-type AdminTab = 'backup' | 'restore' | 'cleanup' | 'migration' | 'csv';
+type AdminTab = 'backup' | 'restore' | 'cleanup' | 'csv';
 
 function formatMb(bytes: number): string {
   return (Math.max(0, bytes) / (1024 * 1024)).toFixed(2);
@@ -110,14 +105,6 @@ export function AdminBackupRestoreView({
   // Safe Cleanup State
   const [cleanupPreview, setCleanupPreview] = useState<SafeCleanupPreview | null>(null);
   const [cleanupResult, setCleanupResult] = useState<SafeCleanupResult | null>(null);
-
-  // Legacy Migration State
-  const [migrationSourceType, setMigrationSourceType] = useState<
-    'local_indexeddb' | 'firebase_firestore'
-  >('local_indexeddb');
-  const [migrationSourceData, setMigrationSourceData] =
-    useState<LegacyMigrationSourceData | null>(null);
-  const [migrationReport, setMigrationReport] = useState<LegacyMigrationReport | null>(null);
 
   // CSV Bulk Import State
   const [csvEntityType, setCsvEntityType] = useState<CsvEntityType>('products');
@@ -344,48 +331,6 @@ export function AdminBackupRestoreView({
     }
   };
 
-  const handleScanLegacySource = async () => {
-    setErrorMsg(null);
-    setNoticeMsg(null);
-    setMigrationReport(null);
-    setBusy(true);
-    try {
-      const source = await gatherLegacyMigrationSource(migrationSourceType);
-      setMigrationSourceData(source);
-      setNoticeMsg(
-        `Scanned ${source.products.length} products, ${source.suppliers.length} suppliers, ${source.customers.length} customers, ${source.sales.length} sales.`,
-      );
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRunMigration = async (dryRun: boolean) => {
-    if (!migrationSourceData) {
-      setErrorMsg('Scan a source workspace first.');
-      return;
-    }
-    setErrorMsg(null);
-    setNoticeMsg(null);
-    setBusy(true);
-    try {
-      const report = await importLegacyBatchSupabase(migrationSourceData, dryRun);
-      setMigrationReport(report);
-      if (!dryRun) {
-        await Promise.all([refreshMonitorAndCleanup(), onDataMutated()]);
-        setNoticeMsg('Idempotent legacy migration completed.');
-      } else {
-        setNoticeMsg('Migration dry-run validated (changes rolled back).');
-      }
-    } catch (err) {
-      setErrorMsg(formatPhase2Error(err, language));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCsvFileSelected = async (file: File | null) => {
     if (!file) return;
     setErrorMsg(null);
@@ -466,7 +411,6 @@ export function AdminBackupRestoreView({
             { id: 'backup', label: t(language, 'tabBackupStorage'), icon: Archive },
             { id: 'restore', label: t(language, 'tabRestoreBackup'), icon: RotateCcw },
             { id: 'cleanup', label: t(language, 'tabSafeCleanup'), icon: Trash2 },
-            { id: 'migration', label: t(language, 'tabLegacyMigration'), icon: Database },
             { id: 'csv', label: t(language, 'tabCsvImport'), icon: FileSpreadsheet },
           ] as const
         ).map((tab) => {
@@ -932,119 +876,7 @@ export function AdminBackupRestoreView({
         </div>
       )}
 
-      {/* TAB 4: LOCAL / FIREBASE LEGACY MIGRATION */}
-      {activeTab === 'migration' && (
-        <div className="bg-white border border-neutral-200 rounded-xl p-6 space-y-5">
-          {cleanupPreview && !cleanupPreview.hasFreshBackup && (
-            <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-semibold">
-              {t(language, 'cleanupFreshGuardBlocked')}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={migrationSourceType}
-              onChange={(e) => {
-                setMigrationSourceType(e.target.value as 'local_indexeddb' | 'firebase_firestore');
-                setMigrationSourceData(null);
-                setMigrationReport(null);
-              }}
-              className="px-3 py-2 text-xs font-semibold border border-neutral-300 rounded-lg bg-white"
-            >
-              <option value="local_indexeddb">{t(language, 'migrationSourceLocal')}</option>
-              <option value="firebase_firestore">{t(language, 'migrationSourceFirebase')}</option>
-            </select>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleScanLegacySource()}
-              className="px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold cursor-pointer"
-            >
-              {t(language, 'scanLegacySourceBtn')}
-            </button>
-            <button
-              type="button"
-              disabled={busy || !migrationSourceData || !cleanupPreview?.hasFreshBackup}
-              onClick={() => void handleRunMigration(true)}
-              className="px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-bold disabled:opacity-50 cursor-pointer"
-            >
-              {t(language, 'runMigrationDryRunBtn')}
-            </button>
-            <button
-              type="button"
-              disabled={busy || !migrationReport || !cleanupPreview?.hasFreshBackup}
-              onClick={() => void handleRunMigration(false)}
-              className="px-4 py-2 rounded-lg bg-[#FACC15] text-[#0B0C0E] text-xs font-bold disabled:opacity-50 cursor-pointer"
-            >
-              {t(language, 'commitMigrationBtn')}
-            </button>
-          </div>
-
-          {migrationReport && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-sm font-bold text-[#0B0C0E]">
-                  {t(language, 'validationReportTitle')} (
-                  {migrationReport.dryRun ? 'DRY-RUN' : 'COMMITTED'})
-                </h3>
-                {migrationReport.errors.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerTextDownload(
-                        'legacy-migration-errors.csv',
-                        exportValidationErrorsCsv(migrationReport.errors),
-                        'text/csv;charset=utf-8;',
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-300 bg-red-50 text-red-700 text-xs font-bold cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>
-                      {t(language, 'exportErrorsCsvBtn')} ({migrationReport.errors.length})
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse border border-neutral-200">
-                  <thead>
-                    <tr className="bg-neutral-50 border-b border-neutral-200 text-neutral-600">
-                      <th className="py-2 px-3">Entity</th>
-                      <th className="py-2 px-3 text-right">{t(language, 'beforeLabel')}</th>
-                      <th className="py-2 px-3 text-right">{t(language, 'afterLabel')}</th>
-                      <th className="py-2 px-3 text-right">Imported</th>
-                      <th className="py-2 px-3 text-right">Skipped (legacy_id)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-100 font-mono tabular-nums">
-                    {Object.keys(migrationReport.importedCounts).map((k) => (
-                      <tr key={k}>
-                        <td className="py-1.5 px-3 font-sans font-medium text-[#0B0C0E]">{k}</td>
-                        <td className="py-1.5 px-3 text-right">
-                          {formatInteger(migrationReport.countsBefore[k] ?? 0)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right font-bold">
-                          {formatInteger(migrationReport.countsAfter[k] ?? 0)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right text-emerald-700 font-bold">
-                          +{formatInteger(migrationReport.importedCounts[k] ?? 0)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right text-neutral-500">
-                          {formatInteger(migrationReport.skippedCounts[k] ?? 0)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 5: CSV / EXCEL IMPORT */}
+      {/* TAB 4: CSV / EXCEL IMPORT */}
       {activeTab === 'csv' && (
         <div className="bg-white border border-neutral-200 rounded-xl p-6 space-y-5">
           <div className="flex flex-wrap items-center gap-3">

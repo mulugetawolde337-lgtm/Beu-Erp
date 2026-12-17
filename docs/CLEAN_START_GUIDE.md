@@ -12,4 +12,4 @@ When launching a **real production Supabase project** (rather than a demo/throwa
    DELETE FROM public.warehouses WHERE code IN ('KALITI', 'BOLE', 'ADAMA') AND NOT EXISTS (SELECT 1 FROM public.stock_movements);
    ```
 3. **Never seed starter catalog in Supabase mode**: The built-in starter catalog (`src/data/starterCatalog.ts`) and default `.local` demo accounts exist strictly in browser Local Offline Mode and are excluded from production Supabase builds (`FirstTimeSetupWizard` creates only your real company profile and first `super_admin` user).
-4. **Before removing Local/Firebase completely after cutover**: Verify your Legacy Migration validation report matches counts & ETB totals, then delete `firebase-applet-config.json`, `src/lib/firebase.ts`, and `src/services/erpFirestore.ts`.
+4. **Supabase-only backend**: BEU ERP uses Supabase Postgres + Auth exclusively with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.

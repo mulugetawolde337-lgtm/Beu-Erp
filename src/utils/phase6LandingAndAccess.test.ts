@@ -166,4 +166,22 @@ test('Simplified entry flow: single Sign In CTA, zero Request Access, forced pas
   assert.match(mig021, /CREATE OR REPLACE FUNCTION public\.get_dashboard_drilldown_server/);
   assert.match(mig021, /CREATE OR REPLACE FUNCTION public\.list_activity_feed_server/);
   assert.match(mig021, /SET search_path = ''/);
+
+  // Firebase, Turnstile, and Demo URL artifacts must be completely deleted
+  assert.equal(fs.existsSync(path.join(root, 'firebase-applet-config.json')), false);
+  assert.equal(fs.existsSync(path.join(root, 'firebase-blueprint.json')), false);
+  assert.equal(fs.existsSync(path.join(root, 'firestore.rules')), false);
+  assert.equal(fs.existsSync(path.join(root, 'DRAFT_firestore.rules')), false);
+  assert.equal(fs.existsSync(path.join(root, 'src/lib/firebase.ts')), false);
+  assert.equal(fs.existsSync(path.join(root, 'src/services/erpFirestore.ts')), false);
+
+  const pkgJson = fs.readFileSync(path.join(root, 'package.json'), 'utf8');
+  const viteConfig = fs.readFileSync(path.join(root, 'vite.config.ts'), 'utf8');
+  const envExample = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
+  assert.doesNotMatch(pkgJson, /firebase/i);
+  assert.doesNotMatch(viteConfig, /vendor-firebase|firebase/i);
+  assert.doesNotMatch(serverTs, /firebase|TURNSTILE|VITE_DEMO_URL|ADMIN_BOOTSTRAP_SECRET|SESSION_SIGNING_KEY/i);
+  assert.doesNotMatch(envExample, /firebase|TURNSTILE|VITE_DEMO_URL|ADMIN_BOOTSTRAP_SECRET|SESSION_SIGNING_KEY/i);
+  assert.match(envExample, /VITE_SUPABASE_URL=/);
+  assert.match(envExample, /VITE_SUPABASE_ANON_KEY=/);
 });

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, X } from 'lucide-react';
 import { Language } from '../types/erp';
 import { t } from '../i18n/translations';
-import { mapFirebaseAuthErrorCode, validatePasswordStrength } from '../utils/authSecurity';
+import { validatePasswordStrength } from '../utils/authSecurity';
 import { mapSupabaseAuthError } from '../utils/supabaseAuthSecurity';
 
 interface ChangePasswordModalProps {
@@ -42,8 +42,7 @@ export function ChangePasswordModal({
       await onSubmit(newPassword);
       if (onClose) onClose();
     } catch (err) {
-      const fbKey = mapFirebaseAuthErrorCode(err);
-      setError(t(language, fbKey !== 'errAuthGeneric' ? fbKey : mapSupabaseAuthError(err)));
+      setError(t(language, mapSupabaseAuthError(err)));
     } finally {
       setSaving(false);
     }

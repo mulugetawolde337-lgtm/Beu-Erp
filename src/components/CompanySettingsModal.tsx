@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Building2, X } from 'lucide-react';
 import { CompanyProfile, Language } from '../types/erp';
 import { t } from '../i18n/translations';
-import { SaveCompanyProfilePayload } from '../services/erpFirestore';
+import { SaveCompanyProfilePayload } from '../types/erpPayloads';
 import { isValidOptionalCompanyEmail } from '../utils/authSecurity';
 
 interface CompanySettingsModalProps {

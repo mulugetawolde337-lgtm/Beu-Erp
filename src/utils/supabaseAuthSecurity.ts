@@ -64,6 +64,7 @@ export function mapSupabaseAuthError(error: unknown): TranslationKey {
 
   const msg = raw.toLowerCase();
 
+  if (msg.includes('local_password_reset_unsupported')) return 'errLocalPasswordReset';
   if (msg.includes('supabase_not_configured')) return 'errSupabaseNotConfigured';
   if (
     msg.includes('invalid login credentials') ||

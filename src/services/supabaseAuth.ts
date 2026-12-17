@@ -13,6 +13,7 @@ import {
   UserProfile,
   UserRole,
 } from '../types/erp';
+import type { SaveCompanyProfilePayload } from '../types/erpPayloads';
 import { mapDbRoleToUiRole, mapUiRoleToDbRole, roleCanViewCosts } from '../utils/roleMapping';
 import { parseSignInIdentifier } from '../utils/supabaseAuthSecurity';
 
@@ -565,5 +566,64 @@ export async function resetStaffPasswordViaEdgeFunction(targetUid: string): Prom
   return String(data.temporaryPassword ?? '');
 }
 
+export async function sendSupabasePasswordReset(email: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}/signin` : undefined;
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+    redirectTo,
+  });
+  if (error) throw error;
+}
 
+export async function updateSupabaseCompanyProfile(
+  actorUid: string,
+  payload: SaveCompanyProfilePayload,
+): Promise<CompanyProfile> {
+  const supabase = getSupabaseClient();
+  const cleanName = payload.companyName.trim().slice(0, 120);
+  if (cleanName.length < 2) {
+    throw new Error('COMPANY_NAME_REQUIRED');
+  }
+  const cleanPhone = (payload.phone ?? '').trim().slice(0, 40);
+  const phoneDigits = cleanPhone.replace(/\D/g, '');
+  const phoneLast4 = phoneDigits.slice(-4);
+  const rowPayload = {
+    company_name: cleanName,
+    business_subtitle: (payload.businessSubtitle ?? '').trim().slice(0, 160),
+    logo_url: (payload.logoUrl ?? '').trim().slice(0, 500),
+    company_email: (payload.companyEmail ?? '').trim().toLowerCase().slice(0, 200),
+    registration_number: (payload.registrationNumber ?? '').trim().slice(0, 80),
+    phone_last4: phoneLast4,
+    address: (payload.address ?? '').trim().slice(0, 200),
+    is_configured: true,
+    updated_by_uid: actorUid,
+  };
 
+  const { data: existing } = await supabase.from('companies').select('id').limit(1).maybeSingle();
+  const query = existing?.id
+    ? supabase.from('companies').update(rowPayload).eq('id', existing.id)
+    : supabase.from('companies').insert(rowPayload);
+
+  const { data, error } = await query
+    .select(
+      'company_name, business_subtitle, logo_url, company_email, registration_number, phone_last4, address, is_configured, updated_by_uid, updated_at',
+    )
+    .single();
+  if (error || !data) {
+    throw error ?? new Error('Unable to update company profile');
+  }
+
+  return {
+    companyName: String(data.company_name ?? cleanName),
+    businessSubtitle: String(data.business_subtitle ?? ''),
+    logoUrl: String(data.logo_url ?? ''),
+    companyEmail: String(data.company_email ?? ''),
+    registrationNumber: String(data.registration_number ?? ''),
+    phone: data.phone_last4 ? `***${data.phone_last4}` : '',
+    address: String(data.address ?? ''),
+    isConfigured: Boolean(data.is_configured),
+    updatedByUid: data.updated_by_uid ? String(data.updated_by_uid) : undefined,
+    updatedAt: String(data.updated_at ?? new Date().toISOString()),
+  };
+}

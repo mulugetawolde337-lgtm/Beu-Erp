@@ -14,16 +14,6 @@ import {
   Supplier,
 } from '../types/erp';
 import { assertOnlineForServerConfirmation } from './supabasePhase2';
-import { loadLocalWorkspace } from './localErpDb';
-import {
-  fetchCustomers,
-  fetchExpenses,
-  fetchProducts,
-  fetchSerialUnits,
-  fetchStockMovements,
-  fetchSuppliers,
-  fetchSales,
-} from './erpFirestore';
 import type { CsvEntityType, CsvValidationIssue } from '../utils/csvImportExport';
 
 export interface StorageAndDbMetrics {
@@ -91,28 +81,6 @@ export interface SafeCleanupResult {
   deletedDraftsOrCancelled: number;
   deletedLoginAttempts: number;
   deletedTempFiles: number;
-}
-
-export interface LegacyMigrationSourceData {
-  sourceSystem: 'local_indexeddb' | 'firebase_firestore';
-  products: unknown[];
-  suppliers: unknown[];
-  customers: unknown[];
-  serialUnits: unknown[];
-  movements: unknown[];
-  sales: unknown[];
-  expenses: unknown[];
-}
-
-export interface LegacyMigrationReport {
-  dryRun: boolean;
-  countsBefore: Record<string, number>;
-  totalsBefore: Record<string, number>;
-  countsAfter: Record<string, number>;
-  totalsAfter: Record<string, number>;
-  importedCounts: Record<string, number>;
-  skippedCounts: Record<string, number>;
-  errors: CsvValidationIssue[];
 }
 
 export interface CsvImportReport {
@@ -596,83 +564,6 @@ export async function executeSafeCleanupSupabase(): Promise<SafeCleanupResult> {
     deletedDraftsOrCancelled: Number(res.deleted_drafts_or_cancelled ?? 0),
     deletedLoginAttempts: Number(res.deleted_login_attempts ?? 0),
     deletedTempFiles: Number(res.deleted_temp_files ?? 0),
-  };
-}
-
-export async function gatherLegacyMigrationSource(
-  sourceSystem: 'local_indexeddb' | 'firebase_firestore',
-): Promise<LegacyMigrationSourceData> {
-  if (sourceSystem === 'local_indexeddb') {
-    const ws = await loadLocalWorkspace();
-    if (!ws) {
-      throw new Error('NO_LOCAL_WORKSPACE_DATA');
-    }
-    return {
-      sourceSystem: 'local_indexeddb',
-      products: ws.products ?? [],
-      suppliers: ws.suppliers ?? [],
-      customers: ws.customers ?? [],
-      serialUnits: ws.serialUnits ?? [],
-      movements: ws.movements ?? [],
-      sales: ws.sales ?? [],
-      expenses: ws.expenses ?? [],
-    };
-  }
-
-  const [products, suppliers, customers, serialUnits, movements, sales, expenses] =
-    await Promise.all([
-      fetchProducts(),
-      fetchSuppliers(),
-      fetchCustomers(),
-      fetchSerialUnits(),
-      fetchStockMovements(),
-      fetchSales(),
-      fetchExpenses(),
-    ]);
-
-  return {
-    sourceSystem: 'firebase_firestore',
-    products,
-    suppliers,
-    customers,
-    serialUnits,
-    movements,
-    sales,
-    expenses,
-  };
-}
-
-export async function importLegacyBatchSupabase(
-  source: LegacyMigrationSourceData,
-  dryRun: boolean,
-): Promise<LegacyMigrationReport> {
-  assertOnlineForServerConfirmation();
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.rpc('import_legacy_batch_server', {
-    p_payload: {
-      source_system: source.sourceSystem,
-      products: source.products,
-      suppliers: source.suppliers,
-      customers: source.customers,
-      serialUnits: source.serialUnits,
-      movements: source.movements,
-      sales: source.sales,
-      expenses: source.expenses,
-    },
-    p_dry_run: dryRun,
-  });
-  if (error) throw new Error(error.message);
-  const res = (data ?? {}) as Record<string, unknown>;
-
-  return {
-    dryRun: Boolean(res.dry_run),
-    countsBefore: (res.counts_before ?? {}) as Record<string, number>,
-    totalsBefore: (res.totals_before ?? {}) as Record<string, number>,
-    countsAfter: (res.counts_after ?? {}) as Record<string, number>,
-    totalsAfter: (res.totals_after ?? {}) as Record<string, number>,
-    importedCounts: (res.imported_counts ?? {}) as Record<string, number>,
-    skippedCounts: (res.skipped_counts ?? {}) as Record<string, number>,
-    errors: normalizeIssueList(res.errors),
   };
 }
 

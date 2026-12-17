@@ -154,27 +154,3 @@ export async function verifyLocalPassword(
   }
   return diff === 0;
 }
-
-export function shouldFallbackToLocalSetup(error: unknown): boolean {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return true;
-  }
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code)
-      : '';
-  const message = error instanceof Error ? error.message : String(error ?? '');
-  const combined = `${code} ${message}`.toLowerCase();
-
-  return (
-    combined.includes('operation-not-allowed') ||
-    combined.includes('network-request-failed') ||
-    combined.includes('unauthorized-domain') ||
-    combined.includes('internal-error') ||
-    combined.includes('unavailable') ||
-    combined.includes('failed to fetch') ||
-    combined.includes('client is offline') ||
-    combined.includes('permission-denied') ||
-    combined.includes('missing or insufficient permissions')
-  );
-}

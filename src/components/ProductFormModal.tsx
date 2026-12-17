@@ -15,7 +15,7 @@ import {
 } from '../utils/inventoryLogic';
 import { mapInventoryErrorCode } from '../utils/localStateEngine';
 import { t, translateEnumLabel } from '../i18n/translations';
-import { RegisterProductPayload } from '../services/erpFirestore';
+import { RegisterProductPayload } from '../types/erpPayloads';
 import { formatPhase2Error } from '../services/supabasePhase2';
 
 interface ProductFormModalProps {

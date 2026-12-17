@@ -7,13 +7,13 @@ import {
   generateStrongTempPassword,
   isInitialAdminAccount,
   isValidOptionalCompanyEmail,
-  mapFirebaseAuthErrorCode,
   resolveEntryRoute,
   sanitizeCompanyLogoUrl,
   validateCompanyLogoUrl,
   validateEmailFormat,
   validatePasswordStrength,
 } from './authSecurity';
+import { mapSupabaseAuthError } from './supabaseAuthSecurity';
 import { TRANSLATIONS } from '../i18n/translations';
 
 test('rejects weak passwords and accepts strong complex passwords', () => {
@@ -127,27 +127,14 @@ test('prevents self-modification and protects initial Super Administrator from d
   assert.equal(validAttempt.allowed, true);
 });
 
-test('maps Firebase Auth error codes to localized translation keys', () => {
-  assert.equal(mapFirebaseAuthErrorCode({ code: 'auth/invalid-credential' }), 'errInvalidCredentials');
-  assert.equal(mapFirebaseAuthErrorCode({ code: 'auth/operation-not-allowed' }), 'errEmailProviderDisabled');
-  assert.equal(mapFirebaseAuthErrorCode({ code: 'auth/unauthorized-domain' }), 'errUnauthorizedDomain');
-  assert.equal(mapFirebaseAuthErrorCode({ code: 'auth/too-many-requests' }), 'errTooManyRequests');
-  assert.equal(mapFirebaseAuthErrorCode({ code: 'auth/weak-password' }), 'errWeakPassword');
-  assert.equal(mapFirebaseAuthErrorCode(new Error('WEAK_PASSWORD')), 'errWeakPassword');
-  assert.equal(
-    mapFirebaseAuthErrorCode(new Error('SETUP_ALREADY_COMPLETED')),
-    'errSetupAlreadyCompleted',
-  );
-  assert.equal(mapFirebaseAuthErrorCode(new Error('ACCOUNT_NOT_PROVISIONED')), 'errAccountNotProvisioned');
-  assert.equal(mapFirebaseAuthErrorCode(new Error('ACCOUNT_DEACTIVATED')), 'errAccountDeactivated');
-  assert.equal(
-    mapFirebaseAuthErrorCode(new Error('BOOTSTRAP_EMAIL_VERIFICATION_REQUIRED')),
-    'errBootstrapVerificationRequired',
-  );
-  assert.equal(
-    mapFirebaseAuthErrorCode(new Error('Missing or insufficient permissions.')),
-    'errPermissionDenied',
-  );
+test('maps Supabase Auth error codes to localized translation keys', () => {
+  assert.equal(mapSupabaseAuthError(new Error('Invalid login credentials')), 'errInvalidCredentials');
+  assert.equal(mapSupabaseAuthError(new Error('rate limit exceeded')), 'errTooManyRequests');
+  assert.equal(mapSupabaseAuthError(new Error('Password should be at least 10 characters')), 'errWeakPassword');
+  assert.equal(mapSupabaseAuthError(new Error('SETUP_ALREADY_COMPLETED')), 'errSetupAlreadyCompleted');
+  assert.equal(mapSupabaseAuthError(new Error('LOCAL_PASSWORD_RESET_UNSUPPORTED')), 'errLocalPasswordReset');
+  assert.equal(mapSupabaseAuthError(new Error('SUPABASE_NOT_CONFIGURED')), 'errSupabaseNotConfigured');
+  assert.equal(mapSupabaseAuthError(new Error('insufficient permissions')), 'errPermissionDenied');
 });
 
 test('sanitizes and validates company logo URLs and optional emails safely', () => {

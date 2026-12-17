@@ -6,13 +6,24 @@ const SUPABASE_ANON_KEY = (env?.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
 let cachedClient: SupabaseClient | null = null;
 
+export interface SupabaseConfigStatus {
+  configured: boolean;
+  missingUrl: boolean;
+  missingAnonKey: boolean;
+}
+
+export function getSupabaseConfigStatus(): SupabaseConfigStatus {
+  const validUrl = Boolean(SUPABASE_URL && /^https?:\/\/.+/.test(SUPABASE_URL));
+  const validAnonKey = Boolean(SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.length > 20);
+  return {
+    configured: validUrl && validAnonKey,
+    missingUrl: !validUrl,
+    missingAnonKey: !validAnonKey,
+  };
+}
+
 export function isSupabaseConfigured(): boolean {
-  return Boolean(
-    SUPABASE_URL &&
-      SUPABASE_ANON_KEY &&
-      /^https?:\/\/.+/.test(SUPABASE_URL) &&
-      SUPABASE_ANON_KEY.length > 20,
-  );
+  return getSupabaseConfigStatus().configured;
 }
 
 export function getSupabaseClient(): SupabaseClient {

@@ -128,7 +128,7 @@ export const TRANSLATIONS = {
     errSetupAdminOnly: 'Please complete the Super Administrator account details to finish setup.',
     errSetupAlreadyCompleted: 'Company setup has already been completed. Please sign in with your administrator account.',
     setupCompleteOnceNote: 'This setup runs once and closes public access automatically.',
-    setupOfflineToggleLabel: 'Save and run offline on this device (no Firebase required)',
+    setupOfflineToggleLabel: 'Save and run offline on this device (Local Browser Mode)',
     setupOfflineToggleHint:
       'All company records, employees, and inventory are stored locally in this browser. Also activates automatically if cloud login is unavailable.',
 
@@ -485,12 +485,6 @@ export const TRANSLATIONS = {
     errRequiresRecentLogin: 'For security, please sign out and sign in again before changing your password.',
     errCannotModifyBootstrapAdmin: 'The initial Super Administrator account cannot be downgraded or deactivated.',
     errCannotModifySelf: 'You cannot change your own role or deactivate your own account.',
-    errEmailProviderDisabled:
-      'Email/Password authentication is not yet enabled in Firebase Console. Enable Email/Password under Authentication → Sign-in method (project gen-lang-client-0726660434).',
-    errUnauthorizedDomain:
-      'This domain is not authorized in Firebase Authentication settings. Add it under Authentication → Settings → Authorized domains.',
-    errBootstrapVerificationRequired:
-      'Please verify your email address via the verification link sent to your inbox before activating Super Administrator access.',
     errPermissionDenied:
       'Database permission denied. Please ensure your account is verified and activated by an administrator.',
     errLocalPasswordReset:
@@ -580,6 +574,13 @@ export const TRANSLATIONS = {
     auditChainTamperedBadge: 'Integrity Alert',
     supabaseConfigNotice:
       'Supabase backend keys are pending in .env. Paste VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to connect.',
+    supabaseMissingConfigTitle: 'Supabase Connection Not Configured',
+    supabaseMissingConfigDesc:
+      'BEU ERP requires a connected Supabase backend. Set both client environment variables below and restart or rebuild the app to sign in or initialize your workspace.',
+    supabaseMissingUrlLabel: 'VITE_SUPABASE_URL is missing or invalid',
+    supabaseMissingAnonKeyLabel: 'VITE_SUPABASE_ANON_KEY is missing or invalid',
+    supabaseMissingConfigHint:
+      'Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment settings (client-safe keys only; never expose service_role).',
 
     // Phase 2: Ledger Stock, Serial Locks, Server Finalization, Credit Notes & Offline Drafts
     opReturn: 'Credit Note Return',
@@ -610,7 +611,7 @@ export const TRANSLATIONS = {
     errOfflineServerConfirmationRequired:
       'Online server connection required to finalize invoices, reserve/receive stock, or issue credit notes. Save as an encrypted draft instead.',
     errFreshBackupRequired:
-      'A fresh encrypted backup (within the last 60 minutes) is required before running cleanup or migration.',
+      'A fresh encrypted backup (within the last 60 minutes) is required before running cleanup.',
     errPoAlreadyReceived: 'This import purchase order has already been received into stock.',
     navBackup: 'Backup & Restore',
     periodLockBeforeLabel: 'Lock Accounting Period On or Before',
@@ -620,13 +621,12 @@ export const TRANSLATIONS = {
     dashboardBackupToday: 'Today',
     dashboardBackupDaysAgo: 'days ago',
     dashboardOpenBackupBtn: 'Backup Now',
-    adminBackupTitle: 'Admin Backup, Storage & Migration',
+    adminBackupTitle: 'Admin Backup, Storage & CSV Import',
     adminBackupSubtitle:
-      'Free-plan manual encrypted backups, test-project restore verification, 400 MB storage monitor, safe cleanup, and bulk imports.',
+      'Free-plan manual encrypted backups, test-project restore verification, 400 MB storage monitor, safe cleanup, and bulk CSV imports.',
     tabBackupStorage: 'Backup & Storage',
     tabRestoreBackup: 'Restore Backup',
     tabSafeCleanup: 'Safe Cleanup',
-    tabLegacyMigration: 'Legacy Migration',
     tabCsvImport: 'CSV / Excel Import',
     backupPublicKeyTitle: 'Public Encryption Key (Private Key Never Stored)',
     backupPublicKeyDesc:
@@ -655,11 +655,6 @@ export const TRANSLATIONS = {
     runCleanupPreviewBtn: 'Refresh Cleanup Preview',
     executeSafeCleanupBtn: 'Execute Safe Cleanup',
     protectedTablesTitle: 'Protected Ledgers (NEVER Deleted by Cleanup)',
-    migrationSourceLocal: 'Local Offline IndexedDB',
-    migrationSourceFirebase: 'Legacy Firebase Firestore',
-    scanLegacySourceBtn: 'Scan Source Records',
-    runMigrationDryRunBtn: 'Run Migration Dry-Run',
-    commitMigrationBtn: 'Execute Idempotent Migration',
     exportErrorsCsvBtn: 'Export Error Rows CSV',
     downloadTemplateBtn: 'Download Excel/CSV Template',
     csvDryRunBtn: 'Validate & Dry-Run CSV',
@@ -922,11 +917,11 @@ export const TRANSLATIONS = {
     errCostLineAlreadyPaid: 'This import cost line has already been paid.',
     errCostLineNotFound: 'Import cost line not found.',
     categoryUnitsBreakdownTitle: 'Stock Units by Category',
-    legacyModesLockLabel: 'Disable Local Offline & Firestore Modes (Live Supabase Only)',
+    legacyModesLockLabel: 'Disable Legacy Local Offline Mode (Live Supabase Only)',
     legacyModesLockHint:
-      'Once Supabase is live with real company data, enable this lock so staff cannot switch into browser-local or Firestore calculation paths.',
+      'Once Supabase is live with real company data, enable this lock so staff cannot switch into browser-local calculation paths.',
     legacyModesDisabledNotice:
-      'Local Offline and Firestore modes are disabled by the Super Administrator for live Supabase company operations.',
+      'Legacy Local Offline mode is disabled by the Super Administrator for live Supabase company operations.',
 
     // Phase 6: Public Landing Page, Access Requests & Approval Workflow
     langShortAm: 'አማ',
@@ -1223,7 +1218,7 @@ export const TRANSLATIONS = {
     errSetupAdminOnly: 'ማዋቀሩን ለመጨረስ እባክዎ የዋና አስተዳዳሪ መለያ መረጃዎን ይሙሉ።',
     errSetupAlreadyCompleted: 'የኩባንያው ማዋቀር አስቀድሞ ተጠናቋል። እባክዎ በአስተዳዳሪ መለያዎ ይግቡ።',
     setupCompleteOnceNote: 'ይህ ማዋቀር አንድ ጊዜ ብቻ ይሰራል እና በራሱ ይዘጋል።',
-    setupOfflineToggleLabel: 'በዚህ መሳሪያ ላይ ከመስመር ውጭ አስቀምጥና አሂድ (Firebase አያስፈልግም)',
+    setupOfflineToggleLabel: 'በዚህ መሳሪያ ላይ ከመስመር ውጭ አስቀምጥና አሂድ (የአካባቢ አሳሽ ሁነታ)',
     setupOfflineToggleHint:
       'ሁሉም የኩባንያ፣ የሠራተኛ እና የክምችት መረጃዎች በዚህ ብራውዘር ውስጥ ይቀመጣሉ። የክላውድ መግቢያ ካልተገኘም በራሱ ይነቃል።',
 
@@ -1580,12 +1575,6 @@ export const TRANSLATIONS = {
     errRequiresRecentLogin: 'ለደህንነት ሲባል የይለፍ ቃል ከመቀየርዎ በፊት እንደገና ይግቡ።',
     errCannotModifyBootstrapAdmin: 'የመጀመሪያውን ዋና አስተዳዳሪ ሚና ዝቅ ማድረግ ወይም ማገድ አይቻልም።',
     errCannotModifySelf: 'የራስዎን ሚና መቀየር ወይም መለያዎን ማገድ አይችሉም።',
-    errEmailProviderDisabled:
-      'በFirebase Console ውስጥ የኢሜይል እና የይለፍ ቃል መግቢያ ገና አልነቃም። በAuthentication → Sign-in method (ፕሮጀክት gen-lang-client-0726660434) ውስጥ Email/Password ያንቁ።',
-    errUnauthorizedDomain:
-      'ይህ ድረ-ገጽ በFirebase Authentication አልተፈቀደም። በAuthentication → Settings → Authorized domains ውስጥ ያክሉት።',
-    errBootstrapVerificationRequired:
-      'የዋና አስተዳዳሪ መግቢያን ለማንቃት እባክዎ መጀመሪያ ወደ ኢሜይልዎ የተላከውን የማረጋገጫ ሊንክ ይጫኑ።',
     errPermissionDenied:
       'የዳታቤዝ ፈቃድ ተከልክሏል። መለያዎ መረጋገጡን እና በአስተዳዳሪ መንቃቱን ያረጋግጡ።',
     errLocalPasswordReset:
@@ -1673,6 +1662,13 @@ export const TRANSLATIONS = {
     auditChainTamperedBadge: 'የደህንነት ማንቂያ',
     supabaseConfigNotice:
       'የSupabase ቁልፎች በ.env ውስጥ ገና አልገቡም። ለመገናኘት VITE_SUPABASE_URL እና VITE_SUPABASE_ANON_KEY ያስገቡ።',
+    supabaseMissingConfigTitle: 'የSupabase ግንኙነት አልተዋቀረም',
+    supabaseMissingConfigDesc:
+      'BEU ERP የSupabase ሰርቨር ግንኙነት ይፈልጋል። ለመግባት ወይም የስራ ቦታውን ለመጀመር ከታች ያሉትን ሁለት የአካባቢ ተለዋዋጮች (Environment Variables) ያስገቡ።',
+    supabaseMissingUrlLabel: 'VITE_SUPABASE_URL አልተሞላም ወይም ትክክል አይደለም',
+    supabaseMissingAnonKeyLabel: 'VITE_SUPABASE_ANON_KEY አልተሞላም ወይም ትክክል አይደለም',
+    supabaseMissingConfigHint:
+      'በአካባቢ ቅንብሮች ውስጥ VITE_SUPABASE_URL እና VITE_SUPABASE_ANON_KEY ያክሉ (የደንበኛ ቁልፎች ብቻ፤ service_role ቁልፍ በጭራሽ አያጋሩ)።',
 
     // Phase 2: Ledger Stock, Serial Locks, Server Finalization, Credit Notes & Offline Drafts
     opReturn: 'የክሬዲት ኖት ተመላሽ',
@@ -1703,7 +1699,7 @@ export const TRANSLATIONS = {
     errOfflineServerConfirmationRequired:
       'ደረሰኝ ለማጽደቅ፣ ክምችት ለመቀበል/ለመያዝ ወይም ክሬዲት ኖት ለማውጣት የሰርቨር ግንኙነት ያስፈልጋል። በምትኩ እንደ የተመሰጠረ ረቂቅ ያስቀምጡ።',
     errFreshBackupRequired:
-      'ጽዳት ወይም ዳታ ማዛወር ከመጀመርዎ በፊት በቅርብ 60 ደቂቃ ውስጥ የተወሰደ የተመሰጠረ መጠባበቂያ ያስፈልጋል።',
+      'ጽዳት ከመጀመርዎ በፊት በቅርብ 60 ደቂቃ ውስጥ የተወሰደ የተመሰጠረ መጠባበቂያ ያስፈልጋል።',
     errPoAlreadyReceived: 'ይህ የግዢ ትዕዛዝ አስቀድሞ ወደ መጋዘን ገብቷል።',
     navBackup: 'መጠባበቂያ እና እነበረበት መመለስ',
     periodLockBeforeLabel: 'የሂሳብ ጊዜን እስከዚህ ቀን ድረስ ቆልፍ',
@@ -1713,13 +1709,12 @@ export const TRANSLATIONS = {
     dashboardBackupToday: 'ዛሬ',
     dashboardBackupDaysAgo: 'ቀናት በፊት',
     dashboardOpenBackupBtn: 'አሁን መጠባበቂያ ውሰድ',
-    adminBackupTitle: 'የአስተዳዳሪ መጠባበቂያ፣ ማከማቻ እና ዳታ ማዛወሪያ',
+    adminBackupTitle: 'የአስተዳዳሪ መጠባበቂያ፣ ማከማቻ እና CSV ማስገቢያ',
     adminBackupSubtitle:
       'ለነፃ ዕቅድ የተመሰጠረ መጠባበቂያ፣ የሙከራ እነበረበት መመለስ፣ የ400 ሜባ ማከማቻ ክትትል፣ ደህንነቱ የተጠበቀ ጽዳት እና የCSV ማስገቢያ።',
     tabBackupStorage: 'መጠባበቂያ እና ማከማቻ',
     tabRestoreBackup: 'መጠባበቂያ መልስ',
     tabSafeCleanup: 'ደህንነቱ የተጠበቀ ጽዳት',
-    tabLegacyMigration: 'የድሮ ዳታ ማዛወር',
     tabCsvImport: 'CSV / Excel ማስገባት',
     backupPublicKeyTitle: 'የህዝብ ምስጠራ ቁልፍ (የግል ቁልፍ በመተግበሪያው ውስጥ አይቀመጥም)',
     backupPublicKeyDesc:
@@ -1748,11 +1743,6 @@ export const TRANSLATIONS = {
     runCleanupPreviewBtn: 'የጽዳት ቅድመ እይታ አድስ',
     executeSafeCleanupBtn: 'ደህንነቱ የተጠበቀ ጽዳት አካሂድ',
     protectedTablesTitle: 'የተጠበቁ መዝገቦች (በፍጹም የማይሰረዙ)',
-    migrationSourceLocal: 'የአካባቢ ከመስመር ውጭ IndexedDB',
-    migrationSourceFirebase: 'የድሮ Firebase Firestore',
-    scanLegacySourceBtn: 'ምንጩን ፈትሽ',
-    runMigrationDryRunBtn: 'የሙከራ ማዛወር አካሂድ (Dry-Run)',
-    commitMigrationBtn: 'ዳታውን በቋሚነት አዛውር',
     exportErrorsCsvBtn: 'ስህተቶችን በCSV አውርድ',
     downloadTemplateBtn: 'የExcel/CSV አብነት አውርድ',
     csvDryRunBtn: 'CSV በሙከራ አረጋግጥ (Dry-Run)',
@@ -2015,11 +2005,11 @@ export const TRANSLATIONS = {
     errCostLineAlreadyPaid: 'ይህ የማስመጣት ወጪ መስመር ቀድሞ ተከፍሏል።',
     errCostLineNotFound: 'የማስመጣት ወጪ መስመር አልተገኘም።',
     categoryUnitsBreakdownTitle: 'የክምችት ብዛት በምድብ',
-    legacyModesLockLabel: 'የአካባቢ ኦፍላይን እና Firestore ሁነታዎችን አግድ (Supabase ብቻ)',
+    legacyModesLockLabel: 'የድሮ የአካባቢ ኦፍላይን ሁነታን አግድ (Supabase ብቻ)',
     legacyModesLockHint:
-      'Supabase ከእውነተኛ የድርጅት መረጃ ጋር ሲጀመር ሰራተኞች ወደ የአካባቢ ወይም Firestore ስሌት እንዳይገቡ ይህን መቆለፊያ ያብሩ።',
+      'Supabase ከእውነተኛ የድርጅት መረጃ ጋር ሲጀመር ሰራተኞች ወደ አሳሽ የአካባቢ ስሌት እንዳይገቡ ይህን መቆለፊያ ያብሩ።',
     legacyModesDisabledNotice:
-      'የአካባቢ ኦፍላይን እና Firestore ሁነታዎች በዋና አስተዳዳሪ ለቀጥታ Supabase ስራዎች ታግደዋል።',
+      'የአካባቢ ኦፍላይን ሁነታ በዋና አስተዳዳሪ ለቀጥታ Supabase ስራዎች ታግዷል።',
 
     // Phase 6: Public Landing Page, Access Requests & Approval Workflow
     langShortAm: 'አማ',

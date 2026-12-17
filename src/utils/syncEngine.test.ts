@@ -51,10 +51,10 @@ test('counts offline workspace records and excludes default .local demo accounts
   assert.equal(employees[0].email, 'sales@nilepower.et');
 });
 
-test('remaps local creator UIDs to authenticated cloud UIDs and strips undefined Firestore fields', () => {
-  const uidMap = { 'local-emp-1': 'firebase-uid-1' };
+test('remaps local creator UIDs to authenticated cloud UIDs and strips undefined payload fields', () => {
+  const uidMap = { 'local-emp-1': 'supabase-uid-1' };
   assert.equal(remapLocalActorUid('local-admin', uidMap, 'cloud-admin'), 'cloud-admin');
-  assert.equal(remapLocalActorUid('local-emp-1', uidMap, 'cloud-admin'), 'firebase-uid-1');
+  assert.equal(remapLocalActorUid('local-emp-1', uidMap, 'cloud-admin'), 'supabase-uid-1');
   assert.equal(remapLocalActorUid(undefined, uidMap, 'cloud-admin'), 'cloud-admin');
   assert.equal(remapLocalActorUid('existing-cloud-uid', uidMap, 'cloud-admin'), 'existing-cloud-uid');
 

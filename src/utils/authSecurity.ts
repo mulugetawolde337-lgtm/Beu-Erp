@@ -1,4 +1,3 @@
-import type { TranslationKey } from '../i18n/translations';
 export {
   canCreateEmployeeAccount,
   canModifyTargetUser,
@@ -76,72 +75,4 @@ export function generateStrongTempPassword(length = 14): string {
   }
 
   return chars.join('');
-}
-
-
-
-export function mapFirebaseAuthErrorCode(error: unknown): TranslationKey {
-  const rawCode =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code: unknown }).code)
-      : error instanceof Error
-        ? error.message
-        : String(error ?? '');
-
-  if (rawCode.includes('LOCAL_PASSWORD_RESET_UNSUPPORTED')) {
-    return 'errLocalPasswordReset';
-  }
-  if (
-    rawCode.includes('auth/operation-not-allowed') ||
-    rawCode.includes('PASSWORD_LOGIN_DISABLED')
-  ) {
-    return 'errEmailProviderDisabled';
-  }
-  if (rawCode.includes('auth/unauthorized-domain')) {
-    return 'errUnauthorizedDomain';
-  }
-  if (rawCode.includes('BOOTSTRAP_EMAIL_VERIFICATION_REQUIRED')) {
-    return 'errBootstrapVerificationRequired';
-  }
-  if (
-    rawCode.includes('auth/invalid-credential') ||
-    rawCode.includes('auth/wrong-password') ||
-    rawCode.includes('auth/user-not-found')
-  ) {
-    return 'errInvalidCredentials';
-  }
-  if (rawCode.includes('auth/too-many-requests')) {
-    return 'errTooManyRequests';
-  }
-  if (rawCode.includes('auth/user-disabled') || rawCode.includes('ACCOUNT_DEACTIVATED')) {
-    return 'errAccountDeactivated';
-  }
-  if (rawCode.includes('ACCOUNT_NOT_PROVISIONED')) {
-    return 'errAccountNotProvisioned';
-  }
-  if (rawCode.includes('auth/email-already-in-use')) {
-    return 'errEmailAlreadyInUse';
-  }
-  if (rawCode.includes('auth/weak-password') || rawCode.includes('WEAK_PASSWORD')) {
-    return 'errWeakPassword';
-  }
-  if (rawCode.includes('SETUP_ALREADY_COMPLETED')) {
-    return 'errSetupAlreadyCompleted';
-  }
-  if (rawCode.includes('auth/invalid-email')) {
-    return 'errInvalidEmail';
-  }
-  if (rawCode.includes('auth/requires-recent-login')) {
-    return 'errRequiresRecentLogin';
-  }
-  if (rawCode.includes('auth/network-request-failed')) {
-    return 'connectionWarning';
-  }
-  if (
-    rawCode.includes('permission-denied') ||
-    rawCode.includes('Missing or insufficient permissions')
-  ) {
-    return 'errPermissionDenied';
-  }
-  return 'errAuthGeneric';
 }

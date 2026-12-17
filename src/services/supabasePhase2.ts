@@ -22,7 +22,7 @@ import {
 import { roleCanViewCosts } from '../utils/roleMapping';
 import { mapInventoryErrorCode } from '../utils/localStateEngine';
 import { t, TranslationKey } from '../i18n/translations';
-import type { ExecuteStockMovementPayload, RegisterProductPayload } from './erpFirestore';
+import type { ExecuteStockMovementPayload, RegisterProductPayload } from '../types/erpPayloads';
 
 function mapDbSerialStatus(status: string): SerialStatus {
   switch (status) {
