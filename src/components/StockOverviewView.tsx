@@ -36,6 +36,8 @@ interface StockOverviewViewProps {
   seeding: boolean;
   onSeedCatalog: () => void;
   canSeedSampleCompany?: boolean;
+  sampleNotice?: string | null;
+  sampleError?: string | null;
   onSeedSampleCompany?: () => void;
   onOpenRegisterProduct: () => void;
   onQuickStockAction: (product: Product) => void;
@@ -63,6 +65,8 @@ export function StockOverviewView({
   seeding,
   onSeedCatalog,
   canSeedSampleCompany = false,
+  sampleNotice = null,
+  sampleError = null,
   onSeedSampleCompany,
   onOpenRegisterProduct,
   onQuickStockAction,
@@ -95,6 +99,24 @@ export function StockOverviewView({
             {t(language, 'backToDashboard')}
           </button>
         </div>
+
+        {sampleNotice && (
+          <div
+            role="status"
+            className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 font-medium"
+          >
+            {sampleNotice}
+          </div>
+        )}
+
+        {sampleError && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-900 font-medium"
+          >
+            {sampleError}
+          </div>
+        )}
 
         <div className="bg-white border border-neutral-200 rounded-xl p-8 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-4">

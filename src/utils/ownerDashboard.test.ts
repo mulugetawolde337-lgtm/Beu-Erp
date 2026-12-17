@@ -474,4 +474,52 @@ test('applyLocalSeedSampleCompany builds active company KPIs with prior-month lo
   assert.ok(dash.recent_activity.length > 0);
 });
 
+test('applyLocalSeedSampleCompany handles existing custom products and pre-flagged starter catalog safely', async () => {
+  const setup = await applyLocalInitialSetup({
+    companyName: 'BEU Test Corp',
+    companyEmail: 'ops@beu.et',
+    phone: '+251 11 550 0000',
+    address: 'Addis Ababa',
+    adminDisplayName: 'Admin',
+    adminEmail: 'admin@beu.et',
+    adminPassword: 'StrongPass@2026',
+    preferredLanguage: 'en',
+  });
 
+  const wsWithCustom = {
+    ...setup.workspace,
+    seededStarterCatalog: true,
+    products: [
+      {
+        id: 'custom-1',
+        name: 'Custom Generator 45 kVA',
+        brand: 'Perkins',
+        modelNumber: 'CUST-45',
+        equipmentType: EquipmentType.GENERATOR,
+        category: 'Industrial Silent Canopy',
+        specifications: '45 kVA',
+        powerKva: 45,
+        fuelType: FuelType.DIESEL,
+        manufacturer: 'Perkins',
+        purchaseCostEtb: 900_000,
+        sellingPriceEtb: 1_250_000,
+        quantityOnHand: 0,
+        quantityReserved: 0,
+        minStockLevel: 1,
+        warehouseLocation: 'Kaliti Main Hub',
+        stockStatus: StockStatus.OUT_OF_STOCK,
+        imageUrl: '',
+        isSerialized: true,
+        createdByUid: setup.profile.uid,
+        createdAt: '2026-04-01T00:00:00.000Z',
+        updatedAt: '2026-04-01T00:00:00.000Z',
+      },
+    ],
+  };
+
+  const res = applyLocalSeedSampleCompany(wsWithCustom, setup.profile, '2026-04-18T11:00:00.000Z');
+  assert.equal(res.seeded, true);
+  assert.ok(res.workspace.products.some((p) => p.modelNumber === 'CUST-45'));
+  assert.ok(res.workspace.products.some((p) => p.modelNumber === 'BEU-P250S'));
+  assert.ok((res.workspace.expenses?.length ?? 0) >= 8);
+});

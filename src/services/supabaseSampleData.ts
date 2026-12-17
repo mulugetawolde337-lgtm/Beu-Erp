@@ -20,6 +20,7 @@ import {
   advanceImportOrderStatusSupabase,
   createExpenseSupabase,
   createSupplierSupabase,
+  fetchSupabaseExpenses,
   fetchSupabaseImportOrders,
   fetchSupabaseSuppliers,
 } from './supabasePhase3';
@@ -35,6 +36,7 @@ import {
 import {
   createPurchaseOrderV2Supabase,
   getPoLandedCostReportSupabase,
+  listLettersOfCreditSupabase,
   receivePurchaseOrderPartialSupabase,
   recordImportCostPaymentSupabase,
   recordImportPaymentFxSupabase,
@@ -80,9 +82,11 @@ function isoDateInPreviousMonth(preferredDay: number): string {
  * multi-period expenses (losses & profits), and GL journals reconcile 100%.
  */
 export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeedResult> {
-  const [existingProducts, existingSuppliers] = await Promise.all([
+  const [existingProducts, existingSuppliers, existingExpenses, existingLcs] = await Promise.all([
     fetchSupabaseCatalogWithStock(UserRole.SUPER_ADMIN),
     fetchSupabaseSuppliers(true),
+    fetchSupabaseExpenses().catch(() => []),
+    listLettersOfCreditSupabase().catch(() => []),
   ]);
   const [existingSalesData, existingPOs] = await Promise.all([
     fetchSupabaseCustomersAndSales({
@@ -100,8 +104,14 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     existingPOs.length <= 3 &&
     existingProducts.some((p) => p.modelNumber === 'BEU-P250S') &&
     !existingProducts.some((p) => p.modelNumber === 'BEU-V30E');
+  const isIncompleteSampleResume =
+    hasExistingActivity &&
+    !isUpgradeableThinSample &&
+    existingExpenses.length === 0 &&
+    existingProducts.some((p) => p.modelNumber === 'BEU-P250S') &&
+    existingProducts.some((p) => p.modelNumber === 'BEU-V30E');
 
-  if (hasExistingActivity && !isUpgradeableThinSample) {
+  if (hasExistingActivity && !isUpgradeableThinSample && !isIncompleteSampleResume) {
     return {
       alreadyLoaded: true,
       productsCreated: 0,
@@ -110,6 +120,205 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
       purchaseOrdersCreated: 0,
       invoicesCreated: 0,
       expensesCreated: 0,
+    };
+  }
+
+  const existingExpenseRefs = new Set(
+    existingExpenses.map((e) => e.referenceCode.trim().toUpperCase()).filter(Boolean),
+  );
+  const existingLcByNo = new Map(
+    existingLcs.map((lc) => [lc.lcNumber.trim().toUpperCase(), lc]),
+  );
+
+  const seedOperatingExpenses = async (): Promise<number> => {
+    let created = 0;
+    const currentExpenses = [
+      {
+        category: 'Equipment Maintenance' as const,
+        description: 'Load-Bank Calibration & Forklift Inspection at Kaliti Hub',
+        amountEtb: 42000,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-MNT-039',
+        incurredDate: isoDateDaysFromToday(-6),
+      },
+      {
+        category: 'Warehouse Rent' as const,
+        description: 'Kaliti Main Warehouse & Service Bay Monthly Lease',
+        amountEtb: 145000,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-RENT-041',
+        incurredDate: isoDateDaysFromToday(-4),
+      },
+      {
+        category: 'Staff Salaries' as const,
+        description: 'Field Engineering, Warehouse & Sales Staff Payroll',
+        amountEtb: 285000,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-PAY-042',
+        incurredDate: isoDateDaysFromToday(-3),
+      },
+      {
+        category: 'Fuel & Logistics' as const,
+        description: 'Lowbed Crane Haulage & Site Delivery Fuel',
+        amountEtb: 68500,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-TRN-043',
+        incurredDate: isoDateDaysFromToday(-2),
+      },
+      {
+        category: 'Marketing' as const,
+        description: 'Addis Construction & Energy Expo Exhibition Booth',
+        amountEtb: 34000,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-MKT-044',
+        incurredDate: isoDateDaysFromToday(-1),
+      },
+      {
+        category: 'Utilities' as const,
+        description: 'Bole Showroom Electricity, Internet & Load-Bank Diesel',
+        amountEtb: 19400,
+        paymentMethod: 'Cash' as const,
+        account: 'Cash' as const,
+        referenceCode: 'EXP-UTL-045',
+        incurredDate: isoDateDaysFromToday(0),
+      },
+    ];
+
+    for (const exp of currentExpenses) {
+      if (existingExpenseRefs.has(exp.referenceCode.toUpperCase())) continue;
+      await createExpenseSupabase({ ...exp, vatInputEtb: 0 });
+      existingExpenseRefs.add(exp.referenceCode.toUpperCase());
+      created += 1;
+    }
+
+    const previousMonthExpenses = [
+      {
+        category: 'Warehouse Rent' as const,
+        description: 'Prior Month Kaliti & Bole Showroom Lease',
+        amountEtb: 145000,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-PM-RENT',
+        incurredDate: isoDateInPreviousMonth(1),
+      },
+      {
+        category: 'Staff Salaries' as const,
+        description: 'Prior Month Engineering & Operations Payroll',
+        amountEtb: 285000,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-PM-PAY',
+        incurredDate: isoDateInPreviousMonth(2),
+      },
+      {
+        category: 'Customs & Clearing' as const,
+        description: 'Prior Month Port Storage & Clearing Brokerage',
+        amountEtb: 94000,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-PM-CLR',
+        incurredDate: isoDateInPreviousMonth(3),
+      },
+      {
+        category: 'Marketing' as const,
+        description: 'Prior Month Tender Bid Documentation & Print Catalogs',
+        amountEtb: 46000,
+        paymentMethod: 'Bank Transfer' as const,
+        account: 'Bank' as const,
+        referenceCode: 'EXP-PM-MKT',
+        incurredDate: isoDateInPreviousMonth(4),
+      },
+    ];
+
+    for (const exp of previousMonthExpenses) {
+      if (existingExpenseRefs.has(exp.referenceCode.toUpperCase())) continue;
+      try {
+        await createExpenseSupabase({ ...exp, vatInputEtb: 0 });
+        existingExpenseRefs.add(exp.referenceCode.toUpperCase());
+        created += 1;
+      } catch {
+        // Skip cleanly if previous month accounting period was explicitly locked by admin
+      }
+    }
+    return created;
+  };
+
+  if (isIncompleteSampleResume) {
+    const supabase = getSupabaseClient();
+    const { data: existingServiceRows } = await supabase
+      .from('service_records')
+      .select('id')
+      .limit(1);
+    const { data: existingClaimRows } = await supabase
+      .from('warranty_claims')
+      .select('id')
+      .limit(1);
+
+    const svcKitId = existingProducts.find((p) => p.modelNumber === 'BEU-SVC-KIT')?.id;
+    const { data: activeWarranties } = await supabase
+      .from('warranties')
+      .select('serial_id, status')
+      .eq('status', 'active')
+      .limit(2);
+
+    if ((!existingServiceRows || existingServiceRows.length === 0) && activeWarranties?.[0]?.serial_id) {
+      try {
+        await recordServiceSupabase({
+          serialId: String(activeWarranties[0].serial_id),
+          serviceType: 'inspection',
+          serviceDate: isoDateDaysFromToday(-1),
+          runningHours: 250,
+          technicianName: 'Eng. Yohannes Bekele',
+          workDescription: '250-hour initial break-in oil & filter replacement + ATS transfer load test',
+          spareParts: svcKitId ? [{ productId: svcKitId, quantity: 1 }] : [],
+          laborCostEtb: 4500,
+          isWarrantyCovered: false,
+          chargeAmountEtb: 38500,
+          createInvoiceDraft: false,
+        });
+      } catch {
+        // Non-blocking if spare parts were already consumed or stock adjusted
+      }
+    }
+
+    if ((!existingClaimRows || existingClaimRows.length === 0) && activeWarranties?.[0]?.serial_id) {
+      try {
+        const claim = await createWarrantyClaimSupabase({
+          serialId: String(activeWarranties[0].serial_id),
+          issueDescription: 'Minor voltage fluctuation on DeepSea AVR module under 80% step-load test',
+          claimCostEtb: 14500,
+        });
+        await decideWarrantyClaimSupabase({
+          claimId: claim.id,
+          decision: 'approved',
+          decisionNotes: 'Covered under 24-month OEM Perkins warranty; AVR recalibrated & harness tightened',
+          claimCostEtb: 14500,
+        });
+        await resolveWarrantyClaimSupabase({
+          claimId: claim.id,
+          resolutionType: 'repaired',
+          resolutionNotes: 'Stable 400V +/-0.5% verified across 2-hour full load bank test',
+          claimCostEtb: 14500,
+        });
+      } catch {
+        // Skip cleanly if warranty was already claimed or expired
+      }
+    }
+
+    const expensesCreated = await seedOperatingExpenses();
+    return {
+      alreadyLoaded: false,
+      productsCreated: 0,
+      suppliersCreated: 0,
+      customersCreated: 0,
+      purchaseOrdersCreated: 0,
+      invoicesCreated: 0,
+      expensesCreated,
     };
   }
 
@@ -244,7 +453,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
       purchaseCostEtb: 1560000,
       sellingPriceEtb: 1990000,
       minStockLevel: 2,
-      warehouseLocation: 'Hawassa Regional Warehouse',
+      warehouseLocation: 'Adama Depot',
       imageUrl: '/src/assets/images/gen_industrial_silent_1797185679512.jpg',
       isSerialized: true,
       weightKg: 980,
@@ -526,7 +735,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
       supplierId: supDeutz,
       currency: 'EUR',
       exchangeRateToEtb: 133.2,
-      warehouseLocation: 'Hawassa Regional Warehouse',
+      warehouseLocation: 'Adama Depot',
       notes: '60 kVA Hybrid Standby Replenishment (At Modjo Dry Port Customs)',
       allocationMethod: 'value',
       items: [{ productId: idDG60, quantity: 3, unitForeignCost: 10900, unitWeightKg: 980 }],
@@ -761,12 +970,12 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     receiptItems: [{ productId: idWSP75, quantity: 2, serialNumbers: snWSP75.slice(4, 6) }],
   });
 
-  // PO #4: Hawassa Regional Warehouse — In Customs Clearance (includes Out-of-Stock BEU-DG60H!)
+  // PO #4: Adama Depot — In Customs Clearance (includes Out-of-Stock BEU-DG60H!)
   const po4 = await createPurchaseOrderV2Supabase({
     supplierId: supDeutz,
     currency: 'EUR',
     exchangeRateToEtb: 133.2,
-    warehouseLocation: 'Hawassa Regional Warehouse',
+    warehouseLocation: 'Adama Depot',
     notes: '60 kVA Hybrid Standby & Enclosed Restock (Modjo Dry Port Customs Clearance)',
     allocationMethod: 'value',
     items: [
@@ -923,7 +1132,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
       },
     ],
   });
-  await finalizeInvoiceSupabase({
+  const inv5 = await finalizeInvoiceSupabase({
     draftId: draft5.id,
     initialPaidEtb: 626750,
     paymentAccount: 'Cash',
@@ -1075,37 +1284,41 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
   });
 
   // Letters of Credit (1 active with posted bank margin deposit + 1 expiring within 21 days for LC alert)
-  await upsertLetterOfCreditSupabase({
-    lcNumber: 'LC-CBE-2026-041',
-    supplierId: supPerkins,
-    purchaseOrderId: po1.id,
-    issuingBank: 'Commercial Bank of Ethiopia',
-    currency: 'USD',
-    lcAmountForeign: 100000,
-    exchangeRateToEtb: 122.5,
-    marginPercent: 20,
-    issueDate: isoDateDaysFromToday(-20),
-    expiryDate: isoDateDaysFromToday(65),
-    status: 'utilized',
-    notes: 'Perkins & Cummins shipment tranche LC',
-    postMarginJournal: true,
-  });
+  if (!existingLcByNo.has('LC-CBE-2026-041')) {
+    await upsertLetterOfCreditSupabase({
+      lcNumber: 'LC-CBE-2026-041',
+      supplierId: supPerkins,
+      purchaseOrderId: po1.id,
+      issuingBank: 'Commercial Bank of Ethiopia',
+      currency: 'USD',
+      lcAmountForeign: 100000,
+      exchangeRateToEtb: 122.5,
+      marginPercent: 20,
+      issueDate: isoDateDaysFromToday(-20),
+      expiryDate: isoDateDaysFromToday(65),
+      status: 'utilized',
+      notes: 'Perkins & Cummins shipment tranche LC',
+      postMarginJournal: true,
+    });
+  }
 
-  await upsertLetterOfCreditSupabase({
-    lcNumber: 'LC-AWASH-2026-088',
-    supplierId: supGrundfos,
-    purchaseOrderId: po3.id,
-    issuingBank: 'Awash International Bank',
-    currency: 'EUR',
-    lcAmountForeign: 25710,
-    exchangeRateToEtb: 132.5,
-    marginPercent: 30,
-    issueDate: isoDateDaysFromToday(-40),
-    expiryDate: isoDateDaysFromToday(21),
-    status: 'opened',
-    notes: 'Oromia solar borehole replenishment LC (requires vessel bill before expiry)',
-    postMarginJournal: false,
-  });
+  if (!existingLcByNo.has('LC-AWASH-2026-088')) {
+    await upsertLetterOfCreditSupabase({
+      lcNumber: 'LC-AWASH-2026-088',
+      supplierId: supGrundfos,
+      purchaseOrderId: po3.id,
+      issuingBank: 'Awash International Bank',
+      currency: 'EUR',
+      lcAmountForeign: 25710,
+      exchangeRateToEtb: 132.5,
+      marginPercent: 30,
+      issueDate: isoDateDaysFromToday(-40),
+      expiryDate: isoDateDaysFromToday(21),
+      status: 'opened',
+      notes: 'Oromia solar borehole replenishment LC (requires vessel bill before expiry)',
+      postMarginJournal: false,
+    });
+  }
 
   // Inter-warehouse stock transfer so Kaliti, Bole, and Adama all hold live equipment stock
   const productsNow = await fetchSupabaseCatalogWithStock(UserRole.SUPER_ADMIN);
@@ -1132,6 +1345,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
   const sale1Record = postSalesState.sales.find((s) => s.id === inv1.id);
   const sale2Record = postSalesState.sales.find((s) => s.id === inv2.id);
   const sale3Record = postSalesState.sales.find((s) => s.id === inv3.id);
+  const sale5Record = postSalesState.sales.find((s) => s.id === inv5.id);
 
   if (sale1Record && sale1Record.items[0]?.id) {
     const dn1 = await createDeliveryNoteSupabase({
@@ -1180,6 +1394,25 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     });
   }
 
+  if (sale5Record && sale5Record.items[0]?.id) {
+    const dn4 = await createDeliveryNoteSupabase({
+      saleId: sale5Record.id,
+      warehouseRef: 'Bole Showroom',
+      vehiclePlate: 'COUNTER-PICKUP',
+      driverName: 'Showroom Counter',
+      deliveryAddress: 'Bole Showroom Counter Handover, Addis Ababa',
+      remarks: 'Cash counter pickup verified & handed over',
+      items: [{ saleLineId: sale5Record.items[0].id, serialNumbers: [sn15[1]] }],
+    });
+    await dispatchDeliveryNoteSupabase({ dnId: dn4.id });
+    await confirmDeliveryNoteSupabase({
+      dnId: dn4.id,
+      receiverName: 'Dawit Mekonnen',
+      receiverPhone: '+251911648210',
+      remarks: 'Signed counter handover receipt',
+    });
+  }
+
   // Service logs & warranty claims (1 resolved, 1 active under investigation)
   const supabase = getSupabaseClient();
   const { data: sn250Row } = await supabase
@@ -1192,7 +1425,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     const serialId = String(sn250Row.id);
     await recordServiceSupabase({
       serialId,
-      serviceType: 'scheduled_maintenance',
+      serviceType: 'inspection',
       serviceDate: isoDateDaysFromToday(-1),
       runningHours: 250,
       technicianName: 'Eng. Yohannes Bekele',
@@ -1233,141 +1466,37 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     const sn100Id = String(sn100Row.id);
     await recordServiceSupabase({
       serialId: sn100Id,
-      serviceType: 'installation',
+      serviceType: 'repair',
       serviceDate: isoDateDaysFromToday(0),
       runningHours: 12,
       technicianName: 'Eng. Bereket Tesfaye',
-      workDescription: 'Commissioning & paralleling check at Addis Grand Hotel annex',
+      workDescription: 'Commissioning inspection & coolant sensor harness calibration',
       spareParts: [],
       laborCostEtb: 6500,
       isWarrantyCovered: false,
       chargeAmountEtb: 18500,
       createInvoiceDraft: false,
     });
+  }
+
+  // Put active open warranty claim on sn15[1] (confirmed delivered via dn4 so it succeeds in both 'sale' and 'delivery' warranty modes)
+  const { data: sn15Row } = await supabase
+    .from('serial_numbers')
+    .select('id')
+    .eq('serial_no', sn15[1])
+    .maybeSingle();
+
+  if (sn15Row?.id) {
     await createWarrantyClaimSupabase({
-      serialId: sn100Id,
-      issueDescription: 'Coolant level sensor intermittent warning during commissioning run',
-      claimCostEtb: 28000,
+      serialId: String(sn15Row.id),
+      issueDescription: 'Starter relay intermittent warning during initial site run',
+      claimCostEtb: 9500,
     });
   }
 
   // Operating Expenses across Current Month/Week AND Previous Month
   // (Previous month expenses without prior-month revenue show net Loss comparison on Owner Dashboard!)
-  const currentExpenses = [
-    {
-      category: 'Equipment Maintenance' as const,
-      description: 'Load-Bank Calibration & Forklift Inspection at Kaliti Hub',
-      amountEtb: 42000,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-MNT-039',
-      incurredDate: isoDateDaysFromToday(-6),
-    },
-    {
-      category: 'Warehouse Rent' as const,
-      description: 'Kaliti Main Warehouse & Service Bay Monthly Lease',
-      amountEtb: 145000,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-RENT-041',
-      incurredDate: isoDateDaysFromToday(-4),
-    },
-    {
-      category: 'Staff Salaries' as const,
-      description: 'Field Engineering, Warehouse & Sales Staff Payroll',
-      amountEtb: 285000,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-PAY-042',
-      incurredDate: isoDateDaysFromToday(-3),
-    },
-    {
-      category: 'Fuel & Logistics' as const,
-      description: 'Lowbed Crane Haulage & Site Delivery Fuel',
-      amountEtb: 68500,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-TRN-043',
-      incurredDate: isoDateDaysFromToday(-2),
-    },
-    {
-      category: 'Marketing' as const,
-      description: 'Addis Construction & Energy Expo Exhibition Booth',
-      amountEtb: 34000,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-MKT-044',
-      incurredDate: isoDateDaysFromToday(-1),
-    },
-    {
-      category: 'Utilities' as const,
-      description: 'Bole Showroom Electricity, Internet & Load-Bank Diesel',
-      amountEtb: 19400,
-      paymentMethod: 'Cash' as const,
-      account: 'Cash' as const,
-      referenceCode: 'EXP-UTL-045',
-      incurredDate: isoDateDaysFromToday(0),
-    },
-  ];
-
-  for (const exp of currentExpenses) {
-    await createExpenseSupabase({
-      ...exp,
-      vatInputEtb: 0,
-    });
-    expensesCreated += 1;
-  }
-
-  const previousMonthExpenses = [
-    {
-      category: 'Warehouse Rent' as const,
-      description: 'Prior Month Kaliti & Bole Showroom Lease',
-      amountEtb: 145000,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-PM-RENT',
-      incurredDate: isoDateInPreviousMonth(1),
-    },
-    {
-      category: 'Staff Salaries' as const,
-      description: 'Prior Month Engineering & Operations Payroll',
-      amountEtb: 285000,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-PM-PAY',
-      incurredDate: isoDateInPreviousMonth(2),
-    },
-    {
-      category: 'Customs & Clearing' as const,
-      description: 'Prior Month Port Storage & Clearing Brokerage',
-      amountEtb: 94000,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-PM-CLR',
-      incurredDate: isoDateInPreviousMonth(3),
-    },
-    {
-      category: 'Marketing' as const,
-      description: 'Prior Month Tender Bid Documentation & Print Catalogs',
-      amountEtb: 46000,
-      paymentMethod: 'Bank Transfer' as const,
-      account: 'Bank' as const,
-      referenceCode: 'EXP-PM-MKT',
-      incurredDate: isoDateInPreviousMonth(4),
-    },
-  ];
-
-  for (const exp of previousMonthExpenses) {
-    try {
-      await createExpenseSupabase({
-        ...exp,
-        vatInputEtb: 0,
-      });
-      expensesCreated += 1;
-    } catch {
-      // Skip cleanly if previous month period was explicitly locked by admin
-    }
-  }
+  expensesCreated += await seedOperatingExpenses();
 
   return {
     alreadyLoaded: false,

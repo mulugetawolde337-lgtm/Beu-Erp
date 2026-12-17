@@ -2663,6 +2663,8 @@ export default function AuthenticatedErpApp({
                   canSeedSampleCompany={
                     userProfile.role === UserRole.SUPER_ADMIN && (isLocalMode || supabaseEnabled)
                   }
+                  sampleNotice={sampleSeedNotice}
+                  sampleError={sampleSeedError}
                   onSeedSampleCompany={() => void handleSeedSampleCompany()}
                   onOpenRegisterProduct={() => {
                     setEditingProduct(null);

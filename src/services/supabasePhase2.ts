@@ -166,6 +166,57 @@ export function mapPhase2ServerErrorKey(err: unknown): TranslationKey | null {
   if (msg.includes('COST_LINE_NOT_FOUND')) {
     return 'errCostLineNotFound';
   }
+  if (msg.includes('MFA_REQUIRED')) {
+    return 'errMfaRequired';
+  }
+  if (msg.includes('INVALID_SERVICE_TYPE')) {
+    return 'errInvalidServiceType';
+  }
+  if (msg.includes('ALREADY_FINALIZED')) {
+    return 'errAlreadyFinalized';
+  }
+  if (msg.includes('CUSTOMER_NOT_FOUND')) {
+    return 'errCustomerNotFound';
+  }
+  if (msg.includes('SUPPLIER_NOT_FOUND')) {
+    return 'errSupplierNotFound';
+  }
+  if (msg.includes('PRODUCT_NOT_FOUND')) {
+    return 'errProductNotFound';
+  }
+  if (msg.includes('WAREHOUSE_NOT_FOUND')) {
+    return 'errWarehouseNotFound';
+  }
+  if (msg.includes('WARRANTY_NOT_FOUND')) {
+    return 'errWarrantyNotFound';
+  }
+  if (msg.includes('WARRANTY_NOT_STARTED')) {
+    return 'errWarrantyPendingDelivery';
+  }
+  if (msg.includes('WARRANTY_EXPIRED')) {
+    return 'errWarrantyExpired';
+  }
+  if (msg.includes('WARRANTY_VOID')) {
+    return 'errWarrantyVoid';
+  }
+  if (msg.includes('SERIAL_NOT_FOUND')) {
+    return 'errSerialNotFound';
+  }
+  if (msg.includes('SPARE_PART_MUST_BE_NON_SERIALIZED')) {
+    return 'errSparePartNonSerializedOnly';
+  }
+  if (msg.includes('SERIAL_ALREADY_ON_ACTIVE_DELIVERY_NOTE')) {
+    return 'errSerialAlreadyOnDeliveryNote';
+  }
+  if (msg.includes('RECEIVER_NAME_REQUIRED')) {
+    return 'errReceiverNameRequired';
+  }
+  if (msg.includes('DELIVERY_NOTE_IMMUTABLE')) {
+    return 'errDeliveryNoteImmutable';
+  }
+  if (msg.includes('DELIVERY_QTY_EXCEEDS_INVOICE')) {
+    return 'errDeliveryQtyExceedsInvoice';
+  }
   if (msg.includes('UNAUTHORIZED')) {
     return 'errNoPermission';
   }
@@ -175,7 +226,22 @@ export function mapPhase2ServerErrorKey(err: unknown): TranslationKey | null {
 export function formatPhase2Error(err: unknown, language: Language): string {
   const key = mapPhase2ServerErrorKey(err);
   if (key) return t(language, key);
-  return t(language, mapInventoryErrorCode(err));
+
+  const invKey = mapInventoryErrorCode(err);
+  if (invKey !== 'errRequiredFields') {
+    return t(language, invKey);
+  }
+
+  const msg = (err instanceof Error ? err.message : String(err ?? '')).trim();
+  if (
+    !msg ||
+    /REQUIRED_FIELDS|INVALID_QUANTITY|INVALID_AMOUNT|ITEMS_REQUIRED|WORK_DESCRIPTION_REQUIRED|ISSUE_DESCRIPTION_REQUIRED|SUPPLIER_NAME_REQUIRED|CUSTOMER_NAME_REQUIRED/i.test(
+      msg,
+    )
+  ) {
+    return t(language, 'errRequiredFields');
+  }
+  return msg || t(language, 'errGeneric');
 }
 
 export async function fetchSupabaseCatalogWithStock(role: UserRole): Promise<Product[]> {

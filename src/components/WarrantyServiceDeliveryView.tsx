@@ -184,7 +184,7 @@ export function WarrantyServiceDeliveryView({
   // Record Service Modal
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
   const [srvSerialId, setSrvSerialId] = useState('');
-  const [srvType, setSrvType] = useState<ServiceType>('scheduled_maintenance');
+  const [srvType, setSrvType] = useState<ServiceType>('inspection');
   const [srvDate, setSrvDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [srvRunningHours, setSrvRunningHours] = useState('');
   const [srvTechName, setSrvTechName] = useState(currentUser.displayName);
@@ -476,7 +476,7 @@ export function WarrantyServiceDeliveryView({
   const handleOpenServiceModal = (presetSerialId?: string) => {
     setErrorMsg(null);
     setSrvSerialId(presetSerialId || serialUnits[0]?.id || '');
-    setSrvType('scheduled_maintenance');
+    setSrvType('inspection');
     setSrvDate(new Date().toISOString().slice(0, 10));
     setSrvRunningHours('');
     setSrvTechName(currentUser.displayName);
@@ -1979,10 +1979,14 @@ export function WarrantyServiceDeliveryView({
                     onChange={(e) => setSrvType(e.target.value as ServiceType)}
                     className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg bg-white"
                   >
-                    <option value="installation">{translateEnumLabel(language, 'installation')}</option>
-                    <option value="scheduled_maintenance">{translateEnumLabel(language, 'scheduled_maintenance')}</option>
-                    <option value="repair">{translateEnumLabel(language, 'repair')}</option>
+                    {!supabaseMode && (
+                      <>
+                        <option value="installation">{translateEnumLabel(language, 'installation')}</option>
+                        <option value="scheduled_maintenance">{translateEnumLabel(language, 'scheduled_maintenance')}</option>
+                      </>
+                    )}
                     <option value="inspection">{translateEnumLabel(language, 'inspection')}</option>
+                    <option value="repair">{translateEnumLabel(language, 'repair')}</option>
                   </select>
                 </div>
 

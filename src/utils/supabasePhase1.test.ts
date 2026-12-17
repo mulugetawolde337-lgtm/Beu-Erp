@@ -215,6 +215,37 @@ test('Cloud sample company seeder imports all stock via PO receipts with zero un
   assert.match(seedSrc, /recordServiceSupabase/);
   assert.match(seedSrc, /resolveWarrantyClaimSupabase/);
   assert.match(seedSrc, /createExpenseSupabase/);
+  assert.equal(seedSrc.includes('Hawassa Regional Warehouse'), false);
+  assert.equal(seedSrc.includes("serviceType: 'scheduled_maintenance'"), false);
+  assert.equal(seedSrc.includes("serviceType: 'installation'"), false);
+  assert.match(seedSrc, /isIncompleteSampleResume/);
+  assert.match(seedSrc, /fetchSupabaseExpenses/);
+});
+
+test('formatPhase2Error maps RPC error codes accurately without masking unexpected errors as errRequiredFields', async () => {
+  const { formatPhase2Error } = await import('../services/supabasePhase2');
+  const { TRANSLATIONS } = await import('../i18n/translations');
+
+  assert.equal(
+    formatPhase2Error(new Error('INVALID_SERVICE_TYPE'), 'en'),
+    TRANSLATIONS.en.errInvalidServiceType,
+  );
+  assert.equal(
+    formatPhase2Error(new Error('MFA_REQUIRED'), 'en'),
+    TRANSLATIONS.en.errMfaRequired,
+  );
+  assert.equal(
+    formatPhase2Error(new Error('WARRANTY_NOT_STARTED: Warranty begins on delivery confirmation.'), 'en'),
+    TRANSLATIONS.en.errWarrantyPendingDelivery,
+  );
+  assert.equal(
+    formatPhase2Error(new Error('duplicate key value violates unique constraint'), 'en'),
+    'duplicate key value violates unique constraint',
+  );
+  assert.equal(
+    formatPhase2Error(new Error('WORK_DESCRIPTION_REQUIRED'), 'en'),
+    TRANSLATIONS.en.errRequiredFields,
+  );
 });
 
 test('local employee creation supports phone-only and email+phone staff without errAuthGeneric', async () => {

@@ -471,6 +471,13 @@ export const TRANSLATIONS = {
 
     // Validation & Errors
     errRequiredFields: 'Please complete all required fields with valid values.',
+    errInvalidServiceType: 'Invalid service type selected for this operation.',
+    errAlreadyFinalized: 'This invoice has already been finalized.',
+    errCustomerNotFound: 'The selected customer record was not found.',
+    errSupplierNotFound: 'The selected supplier record was not found.',
+    errProductNotFound: 'The selected product record was not found.',
+    errWarehouseNotFound: 'The selected warehouse was not found.',
+    errWarrantyNotFound: 'No registered warranty record was found for this serial number.',
     errDuplicateSerials: 'Duplicate or already registered serial numbers detected.',
     errSerialCountMismatch: 'Number of serial numbers must match the quantity entered.',
     errInvalidSerialFormat: 'Serial numbers must be 3 to 80 alphanumeric, dash, or underscore characters.',
@@ -1582,6 +1589,13 @@ export const TRANSLATIONS = {
 
     // Validation & Errors
     errRequiredFields: 'እባክዎ ሁሉንም አስፈላጊ መረጃዎች በትክክል ይሙሉ።',
+    errInvalidServiceType: 'ለዚህ ተግባር የተመረጠው የአገልግሎት ዓይነት ትክክል አይደለም።',
+    errAlreadyFinalized: 'ይህ ደረሰኝ አስቀድሞ ጸድቋል።',
+    errCustomerNotFound: 'የተመረጠው ደንበኛ በስርዓቱ ውስጥ አልተገኘም።',
+    errSupplierNotFound: 'የተመረጠው አቅራቢ በስርዓቱ ውስጥ አልተገኘም።',
+    errProductNotFound: 'የተመረጠው ዕቃ በስርዓቱ ውስጥ አልተገኘም።',
+    errWarehouseNotFound: 'የተመረጠው መጋዘን አልተገኘም።',
+    errWarrantyNotFound: 'ለዚህ ሴሪያል ቁጥር የተመዘገበ ዋስትና አልተገኘም።',
     errDuplicateSerials: 'ተደጋጋሚ ወይም ቀድሞ የተመዘገበ ሴሪያል ቁጥር ተገኝቷል።',
     errSerialCountMismatch: 'የሴሪያል ቁጥሮች ብዛት ከተገለጸው የማሽን ብዛት ጋር እኩል መሆን አለበት።',
     errInvalidSerialFormat: 'ሴሪያል ቁጥሮች ከ 3 እስከ 80 ፊደላት፣ ቁጥሮች፣ (-) ወይም (_) ብቻ መሆን አለባቸው።',

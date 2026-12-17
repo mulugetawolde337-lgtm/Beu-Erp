@@ -1261,6 +1261,25 @@ export function applyLocalSeedSampleCompany(
 
   let next = applyLocalSeedStarterCatalog(workspace, actor, now).workspace;
 
+  // Ensure every starter model & base serial exists even if workspace.seededStarterCatalog was previously set
+  const starterBaseline = buildStarterDataset(actor.uid, actor.email);
+  const existingModels = new Set(next.products.map((p) => p.modelNumber));
+  const missingStarterProducts = starterBaseline.products.filter(
+    (p) => !existingModels.has(p.modelNumber),
+  );
+  if (missingStarterProducts.length > 0) {
+    const existingSerialSet = new Set(next.serialUnits.map((u) => u.serialNumber.toUpperCase()));
+    const missingIds = new Set(missingStarterProducts.map((p) => p.id));
+    const missingStarterSerials = starterBaseline.serialUnits.filter(
+      (u) => missingIds.has(u.productId) && !existingSerialSet.has(u.serialNumber.toUpperCase()),
+    );
+    next = {
+      ...next,
+      products: [...next.products, ...missingStarterProducts],
+      serialUnits: [...next.serialUnits, ...missingStarterSerials],
+    };
+  }
+
   // Ensure every product has ample serials / starting context cleanly via existing helpers
   const todayTs = now;
   const minus1Ts = shiftIsoToCurrentMonthDay(now, -1);
