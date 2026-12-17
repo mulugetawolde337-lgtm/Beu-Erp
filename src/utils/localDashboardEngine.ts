@@ -66,6 +66,7 @@ function inRange(dateStr: string | undefined, start: string, end: string): boole
 
 export function buildLocalOwnerDashboard(params: {
   role: UserRole;
+  userId?: string;
   products: Product[];
   serialUnits: SerialUnit[];
   sales: SaleRecord[];
@@ -80,6 +81,13 @@ export function buildLocalOwnerDashboard(params: {
 }): OwnerDashboardPayload {
   const now = params.now ?? new Date();
   const bounds = getPeriodBounds(params.period, now);
+  const scopedSales =
+    params.role === UserRole.SALESPERSON && params.userId
+      ? params.sales.filter(
+          (s) => s.soldByUid === params.userId || s.registeredByUid === params.userId,
+        )
+      : params.sales;
+
   const lowOrOutCount = params.products.filter((p) => {
     const avail = Math.max(0, p.quantityOnHand - p.quantityReserved);
     return avail <= p.minStockLevel;
@@ -89,7 +97,7 @@ export function buildLocalOwnerDashboard(params: {
   const reservedUnits = params.products.reduce((s, p) => s + p.quantityReserved, 0);
   const availableUnits = Math.max(0, totalUnitsOnHand - reservedUnits);
 
-  const finalizedInvoices = params.sales.filter(
+  const finalizedInvoices = scopedSales.filter(
     (s) => s.docType === 'Invoice' && s.status !== 'draft' && s.status !== 'cancelled',
   );
   const currentInvoices = finalizedInvoices.filter((s) =>
@@ -141,7 +149,7 @@ export function buildLocalOwnerDashboard(params: {
   );
 
   const attention: DashboardAttentionItem[] = [];
-  const discountPending = params.sales.filter(
+  const discountPending = scopedSales.filter(
     (s) => s.status === 'draft' && (s.discountPercent ?? 0) > 5 && !s.discountApprovedBy,
   ).length;
   if (discountPending > 0) {
@@ -218,7 +226,7 @@ export function buildLocalOwnerDashboard(params: {
           ),
           overdue_count: overdueInvoices.length,
           invoice_count: currentInvoices.length,
-          open_quotations_count: params.sales.filter((s) => s.docType === 'Quotation').length,
+          open_quotations_count: scopedSales.filter((s) => s.docType === 'Quotation').length,
           available_units: availableUnits,
         },
       };

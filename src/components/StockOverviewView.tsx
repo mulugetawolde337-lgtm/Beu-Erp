@@ -31,6 +31,7 @@ interface StockOverviewViewProps {
   canViewImports?: boolean;
   canViewSales?: boolean;
   canViewFinance?: boolean;
+  canViewMovements?: boolean;
   supabaseMode?: boolean;
   seeding: boolean;
   onSeedCatalog: () => void;
@@ -55,6 +56,7 @@ export function StockOverviewView({
   canViewImports = false,
   canViewSales = false,
   canViewFinance = false,
+  canViewMovements = true,
   supabaseMode = false,
   seeding,
   onSeedCatalog,
@@ -509,64 +511,66 @@ export function StockOverviewView({
       </div>
 
       {/* Recent Stock Movements */}
-      <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-neutral-200 flex items-center justify-between">
-          <h2 className="font-display text-base font-bold text-[#0A0A0A]">
-            {t(language, 'recentMovementsTitle')}
-          </h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('movements')}
-            className="text-xs font-semibold text-[#0A0A0A] hover:underline cursor-pointer"
-          >
-            {t(language, 'navMovements')}
-          </button>
-        </div>
-
-        {recentMovements.length === 0 ? (
-          <div className="p-6 text-sm text-neutral-500">{t(language, 'noMovementsYet')}</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-neutral-200 bg-[#F9FAFB] text-[11px] font-semibold text-neutral-500">
-                  <th className="py-2.5 px-4">{t(language, 'colType')}</th>
-                  <th className="py-2.5 px-4">{t(language, 'colProduct')}</th>
-                  <th className="py-2.5 px-4">{t(language, 'colRoute')}</th>
-                  <th className="py-2.5 px-4 text-right">{t(language, 'colDelta')}</th>
-                  <th className="py-2.5 px-4">{t(language, 'colReason')}</th>
-                  <th className="py-2.5 px-4">{t(language, 'colUser')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-100 text-xs">
-                {recentMovements.map((m) => (
-                  <tr key={m.id} className="hover:bg-neutral-50">
-                    <td className="py-2.5 px-4 font-semibold text-[#0A0A0A] whitespace-nowrap">
-                      {translateEnumLabel(language, m.movementType)}
-                    </td>
-                    <td className="py-2.5 px-4 text-[#0A0A0A]">
-                      <div className="font-medium">{m.productName}</div>
-                      {m.serialNumber && (
-                        <div className="font-mono text-[11px] text-neutral-500">{m.serialNumber}</div>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-4 text-neutral-600 whitespace-nowrap">
-                      {m.fromLocation} → {m.toLocation}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums">
-                      {m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta}
-                    </td>
-                    <td className="py-2.5 px-4 text-neutral-600 max-w-xs truncate">{m.reason}</td>
-                    <td className="py-2.5 px-4 text-neutral-500 whitespace-nowrap">
-                      {m.performedByEmail}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {canViewMovements && (
+        <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-neutral-200 flex items-center justify-between">
+            <h2 className="font-display text-base font-bold text-[#0A0A0A]">
+              {t(language, 'recentMovementsTitle')}
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('movements')}
+              className="text-xs font-semibold text-[#0A0A0A] hover:underline cursor-pointer"
+            >
+              {t(language, 'navMovements')}
+            </button>
           </div>
-        )}
-      </div>
+
+          {recentMovements.length === 0 ? (
+            <div className="p-6 text-sm text-neutral-500">{t(language, 'noMovementsYet')}</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-neutral-200 bg-[#F9FAFB] text-[11px] font-semibold text-neutral-500">
+                    <th className="py-2.5 px-4">{t(language, 'colType')}</th>
+                    <th className="py-2.5 px-4">{t(language, 'colProduct')}</th>
+                    <th className="py-2.5 px-4">{t(language, 'colRoute')}</th>
+                    <th className="py-2.5 px-4 text-right">{t(language, 'colDelta')}</th>
+                    <th className="py-2.5 px-4">{t(language, 'colReason')}</th>
+                    <th className="py-2.5 px-4">{t(language, 'colUser')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100 text-xs">
+                  {recentMovements.map((m) => (
+                    <tr key={m.id} className="hover:bg-neutral-50">
+                      <td className="py-2.5 px-4 font-semibold text-[#0A0A0A] whitespace-nowrap">
+                        {translateEnumLabel(language, m.movementType)}
+                      </td>
+                      <td className="py-2.5 px-4 text-[#0A0A0A]">
+                        <div className="font-medium">{m.productName}</div>
+                        {m.serialNumber && (
+                          <div className="font-mono text-[11px] text-neutral-500">{m.serialNumber}</div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 text-neutral-600 whitespace-nowrap">
+                        {m.fromLocation} → {m.toLocation}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums">
+                        {m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta}
+                      </td>
+                      <td className="py-2.5 px-4 text-neutral-600 max-w-xs truncate">{m.reason}</td>
+                      <td className="py-2.5 px-4 text-neutral-500 whitespace-nowrap">
+                        {m.performedByEmail}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Recent Sales */}
       {canViewSales && recentSales.length > 0 && (

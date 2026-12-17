@@ -23,6 +23,7 @@ import {
   isOwnerDashboardRole,
 } from './dashboardFormatters';
 import { buildLocalActivityFeed, buildLocalOwnerDashboard } from './localDashboardEngine';
+import { canAccessView, canViewUsersDirectory, getPermissionsForRole } from './rbac';
 
 test('Compact and exact ETB formatters work in both English and Amharic', () => {
   assert.equal(formatCompactEtb(1_610_000, 'en'), '1.6M ETB');
@@ -271,3 +272,136 @@ test('Local Owner Dashboard computes 6 KPIs, red loss sign, and Accountant audit
   });
   assert.equal(gmFeed.events.length, 1);
 });
+
+test('canAccessView and canViewUsersDirectory enforce per-role workspace isolation', () => {
+  const spPerms = getPermissionsForRole(UserRole.SALESPERSON, true);
+  assert.equal(canAccessView('dashboard', UserRole.SALESPERSON, spPerms), true);
+  assert.equal(canAccessView('phase3_sales', UserRole.SALESPERSON, spPerms), true);
+  assert.equal(canAccessView('warranty_service', UserRole.SALESPERSON, spPerms), true);
+  assert.equal(canAccessView('users', UserRole.SALESPERSON, spPerms), false);
+  assert.equal(canAccessView('reports', UserRole.SALESPERSON, spPerms), false);
+  assert.equal(canAccessView('movements', UserRole.SALESPERSON, spPerms), false);
+  assert.equal(canAccessView('phase2_imports', UserRole.SALESPERSON, spPerms), false);
+  assert.equal(canAccessView('phase4_finance', UserRole.SALESPERSON, spPerms), false);
+  assert.equal(canAccessView('activity', UserRole.SALESPERSON, spPerms), false);
+  assert.equal(canAccessView('dashboard_drilldown', UserRole.SALESPERSON, spPerms), false);
+  assert.equal(canAccessView('admin_backup', UserRole.SALESPERSON, spPerms), false);
+  assert.equal(canViewUsersDirectory(UserRole.SALESPERSON), false);
+
+  const smPerms = getPermissionsForRole(UserRole.SALES_MANAGER, true);
+  assert.equal(canAccessView('phase3_sales', UserRole.SALES_MANAGER, smPerms), true);
+  assert.equal(canAccessView('reports', UserRole.SALES_MANAGER, smPerms), true);
+  assert.equal(canAccessView('movements', UserRole.SALES_MANAGER, smPerms), false);
+  assert.equal(canAccessView('users', UserRole.SALES_MANAGER, smPerms), false);
+  assert.equal(canAccessView('phase2_imports', UserRole.SALES_MANAGER, smPerms), false);
+  assert.equal(canAccessView('phase4_finance', UserRole.SALES_MANAGER, smPerms), false);
+
+  const whEmpPerms = getPermissionsForRole(UserRole.WAREHOUSE_EMPLOYEE, true);
+  assert.equal(canAccessView('movements', UserRole.WAREHOUSE_EMPLOYEE, whEmpPerms), true);
+  assert.equal(canAccessView('inventory', UserRole.WAREHOUSE_EMPLOYEE, whEmpPerms), true);
+  assert.equal(canAccessView('phase3_sales', UserRole.WAREHOUSE_EMPLOYEE, whEmpPerms), false);
+  assert.equal(canAccessView('phase2_imports', UserRole.WAREHOUSE_EMPLOYEE, whEmpPerms), false);
+  assert.equal(canAccessView('reports', UserRole.WAREHOUSE_EMPLOYEE, whEmpPerms), false);
+  assert.equal(canAccessView('users', UserRole.WAREHOUSE_EMPLOYEE, whEmpPerms), false);
+  assert.equal(canViewUsersDirectory(UserRole.WAREHOUSE_EMPLOYEE), false);
+
+  const whMgrPerms = getPermissionsForRole(UserRole.WAREHOUSE_MANAGER, true);
+  assert.equal(canAccessView('phase2_imports', UserRole.WAREHOUSE_MANAGER, whMgrPerms), true);
+  assert.equal(canAccessView('reports', UserRole.WAREHOUSE_MANAGER, whMgrPerms), true);
+  assert.equal(canAccessView('phase3_sales', UserRole.WAREHOUSE_MANAGER, whMgrPerms), false);
+  assert.equal(canAccessView('users', UserRole.WAREHOUSE_MANAGER, whMgrPerms), false);
+
+  const accPerms = getPermissionsForRole(UserRole.ACCOUNTANT, true);
+  assert.equal(canAccessView('phase4_finance', UserRole.ACCOUNTANT, accPerms), true);
+  assert.equal(canAccessView('dashboard_drilldown', UserRole.ACCOUNTANT, accPerms), true);
+  assert.equal(canAccessView('users', UserRole.ACCOUNTANT, accPerms), false);
+  assert.equal(canAccessView('activity', UserRole.ACCOUNTANT, accPerms), false);
+  assert.equal(canAccessView('admin_backup', UserRole.ACCOUNTANT, accPerms), false);
+
+  const adminPerms = getPermissionsForRole(UserRole.SUPER_ADMIN, true);
+  assert.equal(canAccessView('users', UserRole.SUPER_ADMIN, adminPerms, false), true);
+  assert.equal(canAccessView('admin_backup', UserRole.SUPER_ADMIN, adminPerms, false), true);
+  assert.equal(canAccessView('admin_backup', UserRole.SUPER_ADMIN, adminPerms, true), false);
+});
+
+test('Local dashboard scopes Salesperson metrics strictly to own sales', () => {
+  const now = new Date('2026-04-15T10:00:00Z');
+  const baseSale: SaleRecord = {
+    id: 's-own',
+    documentNumber: 'INV-2026-000011',
+    docType: 'Invoice',
+    status: 'finalized',
+    customerId: 'c1',
+    customerName: 'Own Customer',
+    customerTin: '',
+    soldByUid: 'u-sp-1',
+    soldByName: 'Abebe',
+    soldByEmail: 'abebe@beu.et',
+    soldByRole: UserRole.SALESPERSON,
+    registeredByUid: 'u-sp-1',
+    registeredByName: 'Abebe',
+    items: [],
+    subtotalEtb: 100_000,
+    discountPercent: 0,
+    taxRatePercent: 15,
+    taxAmountEtb: 15_000,
+    totalAmountEtb: 115_000,
+    paidAmountEtb: 15_000,
+    paymentStatus: 'Partial',
+    paymentAccount: 'Bank',
+    notes: '',
+    finalizedAt: '2026-04-12T10:00:00Z',
+    createdAt: '2026-04-12T10:00:00Z',
+    updatedAt: '2026-04-12T10:00:00Z',
+  };
+  const otherSale: SaleRecord = {
+    ...baseSale,
+    id: 's-other',
+    documentNumber: 'INV-2026-000012',
+    soldByUid: 'u-sp-2',
+    soldByName: 'Kebede',
+    soldByEmail: 'kebede@beu.et',
+    registeredByUid: 'u-sp-2',
+    registeredByName: 'Kebede',
+    subtotalEtb: 400_000,
+    taxAmountEtb: 60_000,
+    totalAmountEtb: 460_000,
+    paidAmountEtb: 0,
+  };
+  const summary: FinancialSummary = {
+    grossSalesRevenueEtb: 500_000,
+    netSalesRevenueEtb: 500_000,
+    cogsEtb: 0,
+    grossProfitEtb: 0,
+    totalExpensesEtb: 0,
+    netProfitEtb: 0,
+    cashBalanceEtb: 0,
+    bankBalanceEtb: 0,
+    accountsReceivableEtb: 560_000,
+    accountsPayableEtb: 0,
+    taxCollectedEtb: 75_000,
+    invoiceCount: 2,
+    quotationCount: 0,
+    activeImportsCount: 0,
+  };
+
+  const spDash = buildLocalOwnerDashboard({
+    role: UserRole.SALESPERSON,
+    userId: 'u-sp-1',
+    period: 'month',
+    products: [],
+    serialUnits: [],
+    sales: [baseSale, otherSale],
+    importOrders: [],
+    expenses: [],
+    auditLogs: [],
+    financialSummary: summary,
+    now,
+  });
+
+  assert.equal(spDash.scope, 'sales');
+  assert.equal(spDash.sales_summary?.net_sales_etb, 100_000);
+  assert.equal(spDash.sales_summary?.open_receivables_etb, 100_000);
+  assert.equal(spDash.sales_summary?.invoice_count, 1);
+});
+

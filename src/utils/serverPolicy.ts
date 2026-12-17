@@ -1,4 +1,4 @@
-import type { UserRole } from '../types/erp.ts';
+import type { ActiveView, UserRole } from '../types/erp.ts';
 
 export const SUPER_ADMIN_ROLE: UserRole = 'Super Administrator' as UserRole;
 
@@ -320,3 +320,58 @@ export function resolveEntryRoute(params: {
   return 'landing';
 }
 
+export function canViewUsersDirectory(role: UserRole | undefined): boolean {
+  return (
+    role === 'Super Administrator' ||
+    role === 'General Manager' ||
+    role === 'Sales Manager' ||
+    role === 'Warehouse Manager' ||
+    role === 'Accountant'
+  );
+}
+
+export function canAccessView(
+  view: ActiveView,
+  role: UserRole | undefined,
+  permissions: RolePermissions,
+  isLocalMode = false,
+): boolean {
+  if (!role) return false;
+  switch (view) {
+    case 'dashboard':
+    case 'stock_overview':
+    case 'inventory':
+    case 'serials':
+    case 'warranty_service':
+      return true;
+    case 'movements':
+      return (
+        permissions.canReceiveStock ||
+        permissions.canTransferStock ||
+        permissions.canAdjustStock ||
+        permissions.canViewFinance
+      );
+    case 'reports':
+      return permissions.canExportReports;
+    case 'phase2_imports':
+      return permissions.canManageImports || permissions.canViewFinance;
+    case 'phase3_sales':
+      return permissions.canRegisterSales || permissions.canViewFinance;
+    case 'phase4_finance':
+      return permissions.canViewFinance;
+    case 'dashboard_drilldown':
+      return (
+        role === 'Super Administrator' ||
+        role === 'General Manager' ||
+        role === 'Accountant'
+      );
+    case 'activity':
+      return role === 'Super Administrator' || role === 'General Manager';
+    case 'users':
+      return role === 'Super Administrator' || role === 'General Manager';
+    case 'admin_backup':
+      return role === 'Super Administrator' && !isLocalMode;
+    default:
+      return false;
+  }
+}

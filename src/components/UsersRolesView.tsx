@@ -24,6 +24,7 @@ import { ROLE_PERMISSION_MATRIX, RolePermissions } from '../utils/rbac';
 import { canModifyTargetUser, isInitialAdminAccount } from '../utils/authSecurity';
 import { scrollToTop, useScrollToFeedback } from '../utils/scrollFeedback';
 import type { AuditChainVerificationResult } from '../services/supabaseAuth';
+import { mapEmployeeProvisionError } from '../utils/supabaseAuthSecurity';
 
 export interface OneTimeCredentialHandoff {
   displayName: string;
@@ -153,7 +154,7 @@ export function UsersRolesView({
       }
       setPendingResetUser(null);
     } catch (err) {
-      setErrorNotice(err instanceof Error ? err.message : t(language, 'errAuthGeneric'));
+      setErrorNotice(t(language, mapEmployeeProvisionError(err)));
     } finally {
       setSaving(false);
     }

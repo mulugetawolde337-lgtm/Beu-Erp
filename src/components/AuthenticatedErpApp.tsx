@@ -50,7 +50,7 @@ import type {
   RegisterProductPayload,
   SaveCompanyProfilePayload,
 } from '../types/erpPayloads';
-import { getPermissionsForRole } from '../utils/rbac';
+import { canAccessView, canViewUsersDirectory, getPermissionsForRole } from '../utils/rbac';
 import {
   canModifyTargetUser,
   resolveEntryRoute,
@@ -332,6 +332,16 @@ export default function AuthenticatedErpApp({
   }, [userProfile, pathname, navigatePath]);
 
   const handleSelectView = useCallback((nextView: ActiveView) => {
+    const current = userProfileRef.current;
+    const perms = getPermissionsForRole(current?.role, current?.isActive ?? false);
+    if (
+      current?.isActive &&
+      !canAccessView(nextView, current.role, perms, isLocalModeRef.current)
+    ) {
+      setActiveView('dashboard');
+      scrollToTop();
+      return;
+    }
     setActiveView(nextView);
     scrollToTop();
   }, []);
@@ -376,6 +386,9 @@ export default function AuthenticatedErpApp({
     invalidateDashboardCache();
     try {
       const perms = getPermissionsForRole(profile.role, profile.isActive);
+      const canViewMovements = canAccessView('movements', profile.role, perms, false);
+      const canViewImportsView = canAccessView('phase2_imports', profile.role, perms, false);
+      const canViewSalesView = canAccessView('phase3_sales', profile.role, perms, false);
       const [
         { company: remoteCompany, settings: remoteSettings },
         prods,
@@ -387,7 +400,7 @@ export default function AuthenticatedErpApp({
       ] = await Promise.all([
         fetchSupabaseCompanyAndSettings(),
         fetchSupabaseCatalogWithStock(profile.role),
-        fetchSupabaseMovementsEnriched(),
+        canViewMovements ? fetchSupabaseMovementsEnriched() : Promise.resolve([]),
         fetchSupabaseUsersDirectory(profile),
         loadOfflineDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(() => []),
         loadOfflineWarrantyClaimDrafts(profile.uid, activeSessionPinRef.current ?? undefined).catch(
@@ -404,7 +417,7 @@ export default function AuthenticatedErpApp({
           perms.canViewSales
             ? fetchSupabaseCustomersAndSales({ role: profile.role, usersDir: dir, products: prods })
             : Promise.resolve({ customers: [], sales: [] }),
-          perms.canViewImports
+          canViewImportsView
             ? fetchSupabaseSuppliers(perms.canViewPurchaseCosts).catch(() => [])
             : Promise.resolve([]),
           perms.canViewFinance ? fetchSupabaseExpenses().catch(() => []) : Promise.resolve([]),
@@ -412,7 +425,7 @@ export default function AuthenticatedErpApp({
         ]);
 
       const [remoteImportOrders, p4Bundle] = await Promise.all([
-        perms.canViewImports
+        canViewImportsView
           ? fetchSupabaseImportOrders(prods, perms.canViewPurchaseCosts).catch(() => [])
           : Promise.resolve([]),
         fetchPhase4OperationsData({
@@ -448,8 +461,12 @@ export default function AuthenticatedErpApp({
       setUsersDir(dir);
       setSuppliers(remoteSuppliers);
       setImportOrders(remoteImportOrders);
-      setCustomers(salesBundle.customers);
-      setSales(salesBundle.sales);
+      setCustomers(canViewSalesView ? salesBundle.customers : []);
+      setSales(
+        canViewSalesView
+          ? salesBundle.sales
+          : salesBundle.sales.filter((s) => s.status === 'finalized'),
+      );
       setExpenses(remoteExpenses);
       setLedgerEntries(remoteLedger);
       setOfflineDrafts(queuedDrafts);
@@ -561,19 +578,45 @@ export default function AuthenticatedErpApp({
         setUserProfile(activeUser);
       }
       if (activeUser && activeUser.isActive) {
+        const perms = getPermissionsForRole(activeUser.role, activeUser.isActive);
+        const canViewMovements = canAccessView('movements', activeUser.role, perms, true);
+        const canViewImportsView = canAccessView('phase2_imports', activeUser.role, perms, true);
+        const canViewSalesView = canAccessView('phase3_sales', activeUser.role, perms, true);
+        const isSalesperson = activeUser.role === UserRole.SALESPERSON;
+        const scopedProducts = perms.canViewPurchaseCosts
+          ? ws.products
+          : ws.products.map((p) => ({ ...p, purchaseCostEtb: 0 }));
+        const scopedSerials = perms.canViewPurchaseCosts
+          ? ws.serialUnits
+          : ws.serialUnits.map((u) => ({ ...u, purchaseCostEtb: 0 }));
+        const rawSales = ws.sales ?? [];
+        const scopedSales = isSalesperson
+          ? rawSales.filter(
+              (s) => s.soldByUid === activeUser.uid || s.registeredByUid === activeUser.uid,
+            )
+          : canViewSalesView
+            ? rawSales
+            : rawSales.filter((s) => s.status === 'finalized');
+        const sanitizedSales = perms.canViewPurchaseCosts
+          ? scopedSales
+          : scopedSales.map((s) => ({
+              ...s,
+              items: s.items.map((it) => ({ ...it, unitCostEtb: 0 })),
+            }));
+
         setCompanyProfile(ws.company ?? createDefaultCompanyProfile());
-        setProducts(ws.products);
-        setSerialUnits(ws.serialUnits);
-        setMovements(ws.movements);
-        setUsersDir(ws.users);
-        setSuppliers(ws.suppliers ?? []);
-        setImportOrders(ws.importOrders ?? []);
-        setCustomers(ws.customers ?? []);
-        setSales(ws.sales ?? []);
-        setExpenses(ws.expenses ?? []);
-        setLedgerEntries(ws.ledgerEntries ?? []);
+        setProducts(scopedProducts);
+        setSerialUnits(scopedSerials);
+        setMovements(canViewMovements ? ws.movements : []);
+        setUsersDir(canViewUsersDirectory(activeUser.role) ? ws.users : [activeUser]);
+        setSuppliers(canViewImportsView ? (ws.suppliers ?? []) : []);
+        setImportOrders(canViewImportsView ? (ws.importOrders ?? []) : []);
+        setCustomers(canViewSalesView ? (ws.customers ?? []) : []);
+        setSales(sanitizedSales);
+        setExpenses(perms.canViewFinance ? (ws.expenses ?? []) : []);
+        setLedgerEntries(perms.canViewFinance ? (ws.ledgerEntries ?? []) : []);
         setFinancialSettings(ws.financialSettings ?? createDefaultFinancialSettings());
-        setAuditLogs(ws.auditLogs);
+        setAuditLogs(perms.canViewAuditLogs ? ws.auditLogs : []);
       } else {
         setCompanyProfile(ws.company ?? createDefaultCompanyProfile());
         setProducts([]);
@@ -930,13 +973,51 @@ export default function AuthenticatedErpApp({
     [userProfile],
   );
 
+  useEffect(() => {
+    if (
+      userProfile?.isActive &&
+      !canAccessView(activeView, userProfile.role, permissions, isLocalMode)
+    ) {
+      setActiveView('dashboard');
+    }
+  }, [activeView, userProfile?.isActive, userProfile?.role, permissions, isLocalMode]);
+
+  const canViewSalesSection = canAccessView(
+    'phase3_sales',
+    userProfile?.role,
+    permissions,
+    isLocalMode,
+  );
+  const canViewImportsSection = canAccessView(
+    'phase2_imports',
+    userProfile?.role,
+    permissions,
+    isLocalMode,
+  );
+  const canViewMovementsSection = canAccessView(
+    'movements',
+    userProfile?.role,
+    permissions,
+    isLocalMode,
+  );
+
+  const roleScopedSales = useMemo(() => {
+    if (!userProfile?.isActive) return [];
+    if (userProfile.role === UserRole.SALESPERSON) {
+      return sales.filter(
+        (s) => s.soldByUid === userProfile.uid || s.registeredByUid === userProfile.uid,
+      );
+    }
+    return canViewSalesSection ? sales : [];
+  }, [sales, userProfile?.isActive, userProfile?.role, userProfile?.uid, canViewSalesSection]);
+
   const financialSummary = useMemo(() => {
     const base = computeFinancialSummary({
-      sales: permissions.canViewSales || permissions.canViewFinance ? sales : [],
+      sales: canViewSalesSection || permissions.canViewFinance ? roleScopedSales : [],
       importOrders: permissions.canViewFinance ? importOrders : [],
       expenses: permissions.canViewFinance ? expenses : [],
       ledgerEntries: permissions.canViewFinance ? ledgerEntries : [],
-      customers: permissions.canViewSales || permissions.canViewFinance ? customers : [],
+      customers: permissions.canViewFinance ? customers : [],
       suppliers: permissions.canViewFinance ? suppliers : [],
     });
     const merged =
@@ -952,13 +1033,16 @@ export default function AuthenticatedErpApp({
         totalImportCostEtb: 0,
         totalExpensesEtb: 0,
         accountsPayableEtb: 0,
+        cashBalanceEtb: 0,
+        bankBalanceEtb: 0,
+        taxCollectedEtb: 0,
       };
     }
     return merged;
   }, [
     permissions.canViewFinance,
-    permissions.canViewSales,
-    sales,
+    canViewSalesSection,
+    roleScopedSales,
     importOrders,
     expenses,
     ledgerEntries,
@@ -984,14 +1068,15 @@ export default function AuthenticatedErpApp({
       if (isLocalMode || !supabaseEnabled) {
         const localPayload = buildLocalOwnerDashboard({
           role: userProfile.role,
+          userId: userProfile.uid,
           period: dashboardPeriod,
           products,
           serialUnits,
-          sales,
-          importOrders,
-          expenses,
+          sales: roleScopedSales,
+          importOrders: canViewImportsSection ? importOrders : [],
+          expenses: permissions.canViewFinance ? expenses : [],
           financialSummary,
-          auditLogs,
+          auditLogs: permissions.canViewAuditLogs ? auditLogs : [],
           warrantyAlerts: phase4Alerts,
           lastBackupAt: financialSettings.lastBackupAt,
         });
@@ -2495,21 +2580,22 @@ export default function AuthenticatedErpApp({
                   company={companyProfile}
                   products={products}
                   serialUnits={serialUnits}
-                  movements={movements}
-                  sales={sales}
-                  importOrders={importOrders}
+                  movements={canViewMovementsSection ? movements : []}
+                  sales={roleScopedSales}
+                  importOrders={canViewImportsSection ? importOrders : []}
                   financialSummary={
-                    permissions.canViewFinance || permissions.canViewSales
+                    permissions.canViewFinance || canViewSalesSection
                       ? financialSummary
                       : undefined
                   }
                   warrantyAlerts={phase4Alerts}
-                  lcAlerts={lcExpiryAlerts}
+                  lcAlerts={permissions.canViewFinance ? lcExpiryAlerts : []}
                   canViewPurchaseCosts={permissions.canViewPurchaseCosts}
                   canRegisterProduct={permissions.canRegisterProduct}
-                  canViewImports={permissions.canViewImports}
-                  canViewSales={permissions.canViewSales}
+                  canViewImports={canViewImportsSection}
+                  canViewSales={canViewSalesSection}
                   canViewFinance={permissions.canViewFinance}
+                  canViewMovements={canViewMovementsSection}
                   supabaseMode={supabaseEnabled && !isLocalMode}
                   seeding={seeding}
                   onSeedCatalog={handleSeedCatalog}
@@ -2522,33 +2608,35 @@ export default function AuthenticatedErpApp({
                 />
               )}
 
-              {activeView === 'dashboard_drilldown' && (
-                <DashboardDrilldownView
-                  language={language}
-                  metric={drilldownMetric}
-                  period={dashboardPeriod}
-                  supabaseMode={supabaseEnabled && !isLocalMode}
-                  products={products}
-                  sales={sales}
-                  importOrders={importOrders}
-                  expenses={expenses}
-                  financialSummary={financialSummary}
-                  onChangeMetric={setDrilldownMetric}
-                  onChangePeriod={setDashboardPeriod}
-                  onBack={() => setActiveView('dashboard')}
-                />
-              )}
+              {activeView === 'dashboard_drilldown' &&
+                canAccessView('dashboard_drilldown', userProfile.role, permissions, isLocalMode) && (
+                  <DashboardDrilldownView
+                    language={language}
+                    metric={drilldownMetric}
+                    period={dashboardPeriod}
+                    supabaseMode={supabaseEnabled && !isLocalMode}
+                    products={products}
+                    sales={sales}
+                    importOrders={importOrders}
+                    expenses={expenses}
+                    financialSummary={financialSummary}
+                    onChangeMetric={setDrilldownMetric}
+                    onChangePeriod={setDashboardPeriod}
+                    onBack={() => setActiveView('dashboard')}
+                  />
+                )}
 
-              {activeView === 'activity' && (
-                <ActivityFeedView
-                  language={language}
-                  currentUser={userProfile}
-                  supabaseMode={supabaseEnabled && !isLocalMode}
-                  auditLogs={auditLogs}
-                  usersDir={usersDir}
-                  onBack={() => setActiveView('dashboard')}
-                />
-              )}
+              {activeView === 'activity' &&
+                canAccessView('activity', userProfile.role, permissions, isLocalMode) && (
+                  <ActivityFeedView
+                    language={language}
+                    currentUser={userProfile}
+                    supabaseMode={supabaseEnabled && !isLocalMode}
+                    auditLogs={auditLogs}
+                    usersDir={usersDir}
+                    onBack={() => setActiveView('dashboard')}
+                  />
+                )}
 
               {activeView === 'inventory' && (
                 <InventoryView
@@ -2622,49 +2710,51 @@ export default function AuthenticatedErpApp({
                 />
               )}
 
-              {activeView === 'movements' && (
+              {activeView === 'movements' && canViewMovementsSection && (
                 <MovementsView language={language} movements={movements} />
               )}
 
-              {activeView === 'reports' && (
-                <ReportsView
-                  language={language}
-                  company={companyProfile}
-                  products={products}
-                  movements={movements}
-                  permissions={permissions}
-                  supabaseMode={supabaseEnabled && !isLocalMode}
-                  isLocalMode={isLocalMode}
-                  onExportLocalBackup={handleExportLocalBackup}
-                  onImportLocalBackup={handleImportLocalBackup}
-                />
-              )}
+              {activeView === 'reports' &&
+                canAccessView('reports', userProfile.role, permissions, isLocalMode) && (
+                  <ReportsView
+                    language={language}
+                    company={companyProfile}
+                    products={products}
+                    movements={canViewMovementsSection ? movements : []}
+                    permissions={permissions}
+                    supabaseMode={supabaseEnabled && !isLocalMode}
+                    isLocalMode={isLocalMode}
+                    onExportLocalBackup={handleExportLocalBackup}
+                    onImportLocalBackup={handleImportLocalBackup}
+                  />
+                )}
 
-              {activeView === 'users' && (
-                <UsersRolesView
-                  language={language}
-                  company={companyProfile}
-                  currentUser={userProfile}
-                  users={usersDir}
-                  auditLogs={auditLogs}
-                  permissions={permissions}
-                  onOpenCompanySettings={() => setCompanyModalOpen(true)}
-                  onOpenCreateEmployee={() => {
-                    setCreateEmployeeOpen(true);
-                  }}
-                  onUpdateUserRole={handleUpdateUserRole}
-                  onResetEmployeeAccess={handleResetEmployeeAccess}
-                  onVerifyAuditChain={
-                    supabaseEnabled && !isLocalMode ? verifySupabaseAuditChain : undefined
-                  }
-                  oneTimeCredentialHandoff={oneTimeCredentialHandoff}
-                  onDismissOneTimeCredentialHandoff={() => setOneTimeCredentialHandoff(null)}
-                  externalNotice={usersNotice}
-                  onClearExternalNotice={() => setUsersNotice(null)}
-                />
-              )}
+              {activeView === 'users' &&
+                canAccessView('users', userProfile.role, permissions, isLocalMode) && (
+                  <UsersRolesView
+                    language={language}
+                    company={companyProfile}
+                    currentUser={userProfile}
+                    users={usersDir}
+                    auditLogs={auditLogs}
+                    permissions={permissions}
+                    onOpenCompanySettings={() => setCompanyModalOpen(true)}
+                    onOpenCreateEmployee={() => {
+                      setCreateEmployeeOpen(true);
+                    }}
+                    onUpdateUserRole={handleUpdateUserRole}
+                    onResetEmployeeAccess={handleResetEmployeeAccess}
+                    onVerifyAuditChain={
+                      supabaseEnabled && !isLocalMode ? verifySupabaseAuditChain : undefined
+                    }
+                    oneTimeCredentialHandoff={oneTimeCredentialHandoff}
+                    onDismissOneTimeCredentialHandoff={() => setOneTimeCredentialHandoff(null)}
+                    externalNotice={usersNotice}
+                    onClearExternalNotice={() => setUsersNotice(null)}
+                  />
+                )}
 
-              {activeView === 'phase2_imports' && (
+              {activeView === 'phase2_imports' && canViewImportsSection && (
                 <ImportsSuppliersView
                   language={language}
                   products={products}
@@ -2684,7 +2774,7 @@ export default function AuthenticatedErpApp({
                 />
               )}
 
-              {activeView === 'phase3_sales' && (
+              {activeView === 'phase3_sales' && canViewSalesSection && (
                 <SalesCustomersView
                   language={language}
                   company={companyProfile}
@@ -2693,7 +2783,7 @@ export default function AuthenticatedErpApp({
                   products={products}
                   serialUnits={serialUnits}
                   customers={customers}
-                  sales={sales}
+                  sales={roleScopedSales}
                   financialSettings={financialSettings}
                   permissions={permissions}
                   supabaseMode={supabaseEnabled && !isLocalMode}
@@ -2714,23 +2804,24 @@ export default function AuthenticatedErpApp({
                 />
               )}
 
-              {activeView === 'phase4_finance' && (
-                <FinanceAccountingView
-                  language={language}
-                  company={companyProfile}
-                  sales={sales}
-                  importOrders={importOrders}
-                  expenses={expenses}
-                  ledgerEntries={ledgerEntries}
-                  financialSettings={financialSettings}
-                  permissions={permissions}
-                  supabaseMode={supabaseEnabled && !isLocalMode}
-                  isSuperAdmin={userProfile.role === UserRole.SUPER_ADMIN}
-                  onRefreshData={() => refreshSupabaseData(userProfile)}
-                  onCreateExpense={handleCreateExpense}
-                  onUpdateFinancialSettings={handleUpdateFinancialSettings}
-                />
-              )}
+              {activeView === 'phase4_finance' &&
+                canAccessView('phase4_finance', userProfile.role, permissions, isLocalMode) && (
+                  <FinanceAccountingView
+                    language={language}
+                    company={companyProfile}
+                    sales={sales}
+                    importOrders={importOrders}
+                    expenses={expenses}
+                    ledgerEntries={ledgerEntries}
+                    financialSettings={financialSettings}
+                    permissions={permissions}
+                    supabaseMode={supabaseEnabled && !isLocalMode}
+                    isSuperAdmin={userProfile.role === UserRole.SUPER_ADMIN}
+                    onRefreshData={() => refreshSupabaseData(userProfile)}
+                    onCreateExpense={handleCreateExpense}
+                    onUpdateFinancialSettings={handleUpdateFinancialSettings}
+                  />
+                )}
 
               {activeView === 'admin_backup' && (
                 userProfile.role === UserRole.SUPER_ADMIN && supabaseEnabled && !isLocalMode ? (
@@ -2776,7 +2867,7 @@ export default function AuthenticatedErpApp({
           language={language}
           product={detailProduct}
           serialUnits={serialUnits}
-          movements={movements}
+          movements={canViewMovementsSection ? movements : []}
           canViewPurchaseCosts={permissions.canViewPurchaseCosts}
           onClose={() => setDetailProduct(null)}
         />
@@ -2794,7 +2885,7 @@ export default function AuthenticatedErpApp({
         />
       )}
 
-      {createEmployeeOpen && (
+      {createEmployeeOpen && permissions.canManageUsers && (
         <CreateEmployeeModal
           language={language}
           onClose={() => {

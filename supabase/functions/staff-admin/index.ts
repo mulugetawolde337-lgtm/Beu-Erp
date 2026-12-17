@@ -60,6 +60,57 @@ function generateStrongTempPassword(length = 14): string {
   return out.join('');
 }
 
+function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
+  try {
+    const parts = jwt.split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const json = atob(padded);
+    const parsed = JSON.parse(json);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPhoneProviderError(err: { message?: string; code?: string } | null | undefined): boolean {
+  const msg = `${err?.code ?? ''} ${err?.message ?? ''}`.toLowerCase();
+  return (
+    msg.includes('phone_provider') ||
+    msg.includes('phone provider') ||
+    msg.includes('sms') ||
+    msg.includes('phone signups') ||
+    msg.includes('unsupported phone') ||
+    (msg.includes('phone') && (msg.includes('disabled') || msg.includes('not allowed') || msg.includes('invalid')))
+  );
+}
+
+function mapCreateAuthUserError(
+  err: { message?: string; code?: string } | null | undefined,
+  hasEmail: boolean,
+): { status: number; code: string } {
+  const code = String(err?.code ?? '').toLowerCase();
+  const msg = String(err?.message ?? '').toLowerCase();
+
+  if (code === 'email_exists' || msg.includes('already been registered') || msg.includes('user already registered')) {
+    return { status: 409, code: 'EMAIL_ALREADY_EXISTS' };
+  }
+  if (code === 'phone_exists' || (msg.includes('phone') && msg.includes('already'))) {
+    return { status: 409, code: 'PHONE_ALREADY_EXISTS' };
+  }
+  if (!hasEmail && isPhoneProviderError(err)) {
+    return { status: 400, code: 'PHONE_AUTH_DISABLED' };
+  }
+  if (msg.includes('invalid email') || code === 'invalid_email' || msg.includes('unable to validate email')) {
+    return { status: 400, code: 'INVALID_EMAIL' };
+  }
+  if (msg.includes('password') && (msg.includes('weak') || msg.includes('should be') || msg.includes('length'))) {
+    return { status: 400, code: 'WEAK_PASSWORD' };
+  }
+  return { status: 400, code: err?.message || 'EMPLOYEE_CREATE_FAILED' };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -69,46 +120,56 @@ Deno.serve(async (req: Request) => {
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
-    return jsonResponse(500, { error: 'Server environment is not configured.' });
+  if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
   }
 
   const authHeader = req.headers.get('Authorization') ?? '';
-  if (!authHeader.startsWith('Bearer ')) {
-    return jsonResponse(401, { error: 'Missing authentication token.' });
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const jwt = bearerMatch?.[1]?.trim() ?? '';
+  if (!jwt) {
+    return jsonResponse(401, { error: 'SESSION_EXPIRED' });
   }
 
-  // Verify caller JWT using anon client + caller token
-  const callerClient = createClient(supabaseUrl, anonKey, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-  const { data: userData, error: authErr } = await callerClient.auth.getUser();
-  if (authErr || !userData?.user) {
-    return jsonResponse(401, { error: 'Invalid or expired authentication session.' });
-  }
-
-  const actor = userData.user;
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+
+  // Verify caller JWT directly via admin auth API (reliable regardless of persistSession: false)
+  const { data: userData, error: authErr } = await adminClient.auth.getUser(jwt);
+  if (authErr || !userData?.user) {
+    return jsonResponse(401, { error: 'SESSION_EXPIRED' });
+  }
+
+  const actor = userData.user;
 
   // Verify active super_admin in database
   const { data: actorProfile, error: profErr } = await adminClient
     .from('profiles')
     .select('id, email, role, status')
     .eq('id', actor.id)
-    .single();
+    .maybeSingle();
 
   if (profErr || !actorProfile || actorProfile.status !== 'active' || actorProfile.role !== 'super_admin') {
     return jsonResponse(403, { error: 'UNAUTHORIZED_ROLE' });
   }
 
-  // Enforce MFA AAL2 if caller has verified TOTP factors enrolled
-  const { data: aalData } = await callerClient.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aalData && aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
+  // Enforce MFA AAL2 if caller has verified TOTP/MFA factors enrolled
+  let verifiedFactors = Array.isArray(actor.factors)
+    ? actor.factors.filter((f) => f.status === 'verified')
+    : [];
+  if (verifiedFactors.length === 0) {
+    const { data: factorList } = await adminClient.auth.admin.mfa
+      .listFactors({ userId: actor.id })
+      .catch(() => ({ data: null }));
+    if (factorList?.factors) {
+      verifiedFactors = factorList.factors.filter((f) => f.status === 'verified');
+    }
+  }
+  const jwtPayload = decodeJwtPayload(jwt);
+  const currentAal = typeof jwtPayload?.aal === 'string' ? jwtPayload.aal : null;
+  if (verifiedFactors.length > 0 && currentAal !== 'aal2') {
     return jsonResponse(403, { error: 'MFA_REQUIRED' });
   }
 
@@ -121,16 +182,16 @@ Deno.serve(async (req: Request) => {
       const email = String(body?.email ?? '').trim().toLowerCase();
       const phone = String(body?.phone ?? '').trim();
       const role = String(body?.role ?? '');
-      const department = String(body?.department ?? 'Operations').trim();
+      const department = String(body?.department ?? 'Operations').trim() || 'Operations';
       const preferredLanguage = body?.preferredLanguage === 'en' ? 'en' : 'am';
       const setupMode = body?.setupMode === 'email_setup' ? 'email_setup' : 'initial_password';
       const rawPassword = typeof body?.initialPassword === 'string' ? body.initialPassword : '';
 
       if (displayName.length < 2 || !VALID_DB_ROLES.has(role)) {
-        return jsonResponse(400, { error: 'Valid display name and role are required.' });
+        return jsonResponse(400, { error: 'INVALID_EMPLOYEE_DETAILS' });
       }
       if (!email && !phone) {
-        return jsonResponse(400, { error: 'Either email or phone number is required.' });
+        return jsonResponse(400, { error: 'MISSING_IDENTIFIER' });
       }
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
         return jsonResponse(400, { error: 'INVALID_EMAIL' });
@@ -142,21 +203,38 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(400, { error: 'WEAK_PASSWORD' });
       }
 
-      const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
+      const metadataPayload = {
+        display_name: displayName,
+        role,
+        department,
+        ...(phone ? { phone_number: phone } : {}),
+      };
+
+      let { data: created, error: createErr } = await adminClient.auth.admin.createUser({
         email: email || undefined,
         phone: phone || undefined,
         password: initialPassword,
         email_confirm: Boolean(email),
         phone_confirm: Boolean(phone),
-        user_metadata: {
-          display_name: displayName,
-          role,
-          department,
-        },
+        user_metadata: metadataPayload,
       });
 
+      // If both email and optional phone were provided and Supabase Phone Auth is disabled/unavailable,
+      // fall back cleanly to creating the auth user by email while keeping phone_last4 on profile.
+      if ((createErr || !created?.user) && email && phone && isPhoneProviderError(createErr)) {
+        const retryRes = await adminClient.auth.admin.createUser({
+          email,
+          password: initialPassword,
+          email_confirm: true,
+          user_metadata: metadataPayload,
+        });
+        created = retryRes.data;
+        createErr = retryRes.error;
+      }
+
       if (createErr || !created?.user) {
-        return jsonResponse(400, { error: createErr?.message ?? 'Failed to create staff user.' });
+        const mapped = mapCreateAuthUserError(createErr, Boolean(email));
+        return jsonResponse(mapped.status, { error: mapped.code });
       }
 
       const newUid = created.user.id;
@@ -176,21 +254,28 @@ Deno.serve(async (req: Request) => {
 
       if (insertErr) {
         await adminClient.auth.admin.deleteUser(newUid).catch(() => {});
-        return jsonResponse(400, { error: insertErr.message });
+        const isDuplicate =
+          insertErr.code === '23505' || insertErr.message.toLowerCase().includes('duplicate');
+        return jsonResponse(isDuplicate ? 409 : 400, {
+          error: isDuplicate ? 'EMAIL_ALREADY_EXISTS' : insertErr.message,
+        });
       }
 
-      await adminClient.from('audit_log').insert({
-        prev_hash: '',
-        row_hash: '',
-        actor_uid: actor.id,
-        actor_email: actorProfile.email ?? actor.email ?? actor.id,
-        actor_role: 'super_admin',
-        action: 'STAFF_ACCOUNT_CREATED',
-        entity_type: 'profile',
-        entity_id: newUid,
-        summary: `Provisioned staff account for ${displayName} (${email || phone}) with role ${role}`,
-        metadata: { role, department, must_change_password: true },
-      });
+      await adminClient
+        .from('audit_log')
+        .insert({
+          prev_hash: '',
+          row_hash: '',
+          actor_uid: actor.id,
+          actor_email: actorProfile.email ?? actor.email ?? actor.id,
+          actor_role: 'super_admin',
+          action: 'STAFF_ACCOUNT_CREATED',
+          entity_type: 'profile',
+          entity_id: newUid,
+          summary: `Provisioned staff account for ${displayName} (${email || phone}) with role ${role}`,
+          metadata: { role, department, must_change_password: true },
+        })
+        .then(() => undefined, () => undefined);
 
       return jsonResponse(201, {
         ok: true,
@@ -202,7 +287,7 @@ Deno.serve(async (req: Request) => {
     if (action === 'update_role_status') {
       const targetUid = String(body?.targetUid ?? '');
       const role = String(body?.role ?? '');
-      const department = String(body?.department ?? 'Operations').trim();
+      const department = String(body?.department ?? 'Operations').trim() || 'Operations';
       const status = body?.isActive === false ? 'suspended' : 'active';
 
       if (!targetUid || !VALID_DB_ROLES.has(role)) {
@@ -216,7 +301,7 @@ Deno.serve(async (req: Request) => {
         .from('profiles')
         .select('id, email, role, created_by_uid')
         .eq('id', targetUid)
-        .single();
+        .maybeSingle();
 
       if (targetErr || !targetProfile) {
         return jsonResponse(404, { error: 'Target staff profile not found.' });
@@ -234,18 +319,21 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(400, { error: updErr.message });
       }
 
-      await adminClient.from('audit_log').insert({
-        prev_hash: '',
-        row_hash: '',
-        actor_uid: actor.id,
-        actor_email: actorProfile.email ?? actor.email ?? actor.id,
-        actor_role: 'super_admin',
-        action: 'STAFF_ROLE_STATUS_UPDATED',
-        entity_type: 'profile',
-        entity_id: targetUid,
-        summary: `Updated ${targetProfile.email ?? targetUid} to role=${role}, status=${status}`,
-        metadata: { role, department, status },
-      });
+      await adminClient
+        .from('audit_log')
+        .insert({
+          prev_hash: '',
+          row_hash: '',
+          actor_uid: actor.id,
+          actor_email: actorProfile.email ?? actor.email ?? actor.id,
+          actor_role: 'super_admin',
+          action: 'STAFF_ROLE_STATUS_UPDATED',
+          entity_type: 'profile',
+          entity_id: targetUid,
+          summary: `Updated ${targetProfile.email ?? targetUid} to role=${role}, status=${status}`,
+          metadata: { role, department, status },
+        })
+        .then(() => undefined, () => undefined);
 
       return jsonResponse(200, { ok: true });
     }
@@ -269,18 +357,21 @@ Deno.serve(async (req: Request) => {
         .update({ must_change_password: true })
         .eq('id', targetUid);
 
-      await adminClient.from('audit_log').insert({
-        prev_hash: '',
-        row_hash: '',
-        actor_uid: actor.id,
-        actor_email: actorProfile.email ?? actor.email ?? actor.id,
-        actor_role: 'super_admin',
-        action: 'STAFF_PASSWORD_RESET',
-        entity_type: 'profile',
-        entity_id: targetUid,
-        summary: `Reset password and required password change on next login for user ${targetUid}`,
-        metadata: { must_change_password: true },
-      });
+      await adminClient
+        .from('audit_log')
+        .insert({
+          prev_hash: '',
+          row_hash: '',
+          actor_uid: actor.id,
+          actor_email: actorProfile.email ?? actor.email ?? actor.id,
+          actor_role: 'super_admin',
+          action: 'STAFF_PASSWORD_RESET',
+          entity_type: 'profile',
+          entity_id: targetUid,
+          summary: `Reset password and required password change on next login for user ${targetUid}`,
+          metadata: { must_change_password: true },
+        })
+        .then(() => undefined, () => undefined);
 
       return jsonResponse(200, {
         ok: true,

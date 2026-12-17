@@ -36,6 +36,7 @@ import {
   SerialStatus,
   SerialUnit,
   UserProfile,
+  UserRole,
 } from '../types/erp';
 import { t, translateEnumLabel } from '../i18n/translations';
 import { formatEtb, formatInteger, getAvailableQuantity } from '../utils/inventoryLogic';
@@ -255,6 +256,21 @@ export function SalesCustomersView({
   const [creditLimitReason, setCreditLimitReason] = useState('');
   const [customerStatement, setCustomerStatement] = useState<CustomerStatementReport | null>(null);
 
+  const isSalesperson = currentUser.role === UserRole.SALESPERSON;
+  const canSeeSellerRanking = permissions.canReassignSeller || permissions.canViewFinance;
+  const resolvedTab: 'sales' | 'customers' | 'sellers' =
+    activeTab === 'sellers' && !canSeeSellerRanking ? 'sales' : activeTab;
+
+  const visibleSales = useMemo(
+    () =>
+      isSalesperson
+        ? sales.filter(
+            (s) => s.soldByUid === currentUser.uid || s.registeredByUid === currentUser.uid,
+          )
+        : sales,
+    [sales, isSalesperson, currentUser.uid],
+  );
+
   const canManageCustomerCreditAndStatement =
     supabaseMode && (permissions.canRecordPayments || permissions.canViewFinance);
 
@@ -265,23 +281,27 @@ export function SalesCustomersView({
 
   const sellerSummary = useMemo(
     () =>
-      summarizeSalesBySeller(
-        sales.filter(
-          (s) => s.status !== 'draft' && s.status !== 'credited' && s.status !== 'cancelled',
-        ),
-      ),
-    [sales],
+      canSeeSellerRanking
+        ? summarizeSalesBySeller(
+            visibleSales.filter(
+              (s) => s.status !== 'draft' && s.status !== 'credited' && s.status !== 'cancelled',
+            ),
+          )
+        : [],
+    [visibleSales, canSeeSellerRanking],
   );
 
   const metrics = useMemo(() => {
-    const invoices = sales.filter(
+    const invoices = visibleSales.filter(
       (s) =>
         s.docType === 'Invoice' &&
         s.status !== 'draft' &&
         s.status !== 'credited' &&
         s.status !== 'cancelled',
     );
-    const quotations = sales.filter((s) => s.docType === 'Quotation' && s.status !== 'cancelled');
+    const quotations = visibleSales.filter(
+      (s) => s.docType === 'Quotation' && s.status !== 'cancelled',
+    );
     const totalInvoiced = roundEtb(invoices.reduce((acc, s) => acc + s.totalAmountEtb, 0));
     const totalCollected = roundEtb(invoices.reduce((acc, s) => acc + s.paidAmountEtb, 0));
     const totalReceivables = roundEtb(
@@ -293,13 +313,13 @@ export function SalesCustomersView({
       totalReceivables,
       quotationCount: quotations.length,
     };
-  }, [sales]);
+  }, [visibleSales]);
 
   const filteredSales = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return sales.filter((s) => {
+    return visibleSales.filter((s) => {
       if (docTypeFilter !== 'all' && s.docType !== docTypeFilter) return false;
-      if (sellerFilter !== 'all' && s.soldByUid !== sellerFilter) return false;
+      if (canSeeSellerRanking && sellerFilter !== 'all' && s.soldByUid !== sellerFilter) return false;
       if (!q) return true;
       return (
         s.documentNumber.toLowerCase().includes(q) ||
@@ -314,7 +334,7 @@ export function SalesCustomersView({
         )
       );
     });
-  }, [sales, search, docTypeFilter, sellerFilter]);
+  }, [visibleSales, search, docTypeFilter, sellerFilter, canSeeSellerRanking]);
 
   const filteredCustomers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -366,7 +386,7 @@ export function SalesCustomersView({
     };
   }, [saleLines, products, financialSettings.vatRatePercent, saleApplyTax, saleDiscountPercent]);
 
-  if (!permissions.canViewSales) {
+  if (!(permissions.canRegisterSales || permissions.canViewFinance)) {
     return (
       <div className="bg-white border border-neutral-200 rounded-xl p-8">
         <h1 className="font-display text-xl font-bold text-[#0B0C0E]">
@@ -862,27 +882,29 @@ export function SalesCustomersView({
             scrollToTop();
           }}
           className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'sales'
+            resolvedTab === 'sales'
               ? 'border-[#0B0C0E] text-[#0B0C0E]'
               : 'border-transparent text-neutral-500 hover:text-[#0B0C0E]'
           }`}
         >
-          {t(language, 'tabSalesInvoices')} ({sales.length})
+          {t(language, 'tabSalesInvoices')} ({visibleSales.length})
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('sellers');
-            scrollToTop();
-          }}
-          className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'sellers'
-              ? 'border-[#0B0C0E] text-[#0B0C0E]'
-              : 'border-transparent text-neutral-500 hover:text-[#0B0C0E]'
-          }`}
-        >
-          {t(language, 'tabSalesBySeller')} ({sellerSummary.length})
-        </button>
+        {canSeeSellerRanking && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('sellers');
+              scrollToTop();
+            }}
+            className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              resolvedTab === 'sellers'
+                ? 'border-[#0B0C0E] text-[#0B0C0E]'
+                : 'border-transparent text-neutral-500 hover:text-[#0B0C0E]'
+            }`}
+          >
+            {t(language, 'tabSalesBySeller')} ({sellerSummary.length})
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -890,7 +912,7 @@ export function SalesCustomersView({
             scrollToTop();
           }}
           className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'customers'
+            resolvedTab === 'customers'
               ? 'border-[#0B0C0E] text-[#0B0C0E]'
               : 'border-transparent text-neutral-500 hover:text-[#0B0C0E]'
           }`}
@@ -900,23 +922,31 @@ export function SalesCustomersView({
       </div>
 
       {/* Filter Bar */}
-      {activeTab !== 'sellers' && (
+      {resolvedTab !== 'sellers' && (
         <div className="bg-white border border-neutral-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 no-print">
-          <div className={activeTab === 'sales' ? 'sm:col-span-6 relative' : 'sm:col-span-12 relative'}>
+          <div
+            className={
+              resolvedTab === 'sales'
+                ? canSeeSellerRanking
+                  ? 'sm:col-span-6 relative'
+                  : 'sm:col-span-9 relative'
+                : 'sm:col-span-12 relative'
+            }
+          >
             <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
-                activeTab === 'sales'
+                resolvedTab === 'sales'
                   ? t(language, 'salesSearchPlaceholder')
                   : t(language, 'customerSearchPlaceholder')
               }
               className="w-full pl-9 pr-3 py-2 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
             />
           </div>
-          {activeTab === 'sales' && (
+          {resolvedTab === 'sales' && (
             <>
               <div className="sm:col-span-3">
                 <select
@@ -929,27 +959,29 @@ export function SalesCustomersView({
                   <option value="Quotation">{translateEnumLabel(language, 'Quotation')}</option>
                 </select>
               </div>
-              <div className="sm:col-span-3">
-                <select
-                  value={sellerFilter}
-                  onChange={(e) => setSellerFilter(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg bg-white"
-                >
-                  <option value="all">{t(language, 'allSellersFilter')}</option>
-                  {sellerSummary.map((sel) => (
-                    <option key={sel.soldByUid} value={sel.soldByUid}>
-                      {sel.soldByName}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {canSeeSellerRanking && (
+                <div className="sm:col-span-3">
+                  <select
+                    value={sellerFilter}
+                    onChange={(e) => setSellerFilter(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-lg bg-white"
+                  >
+                    <option value="all">{t(language, 'allSellersFilter')}</option>
+                    {sellerSummary.map((sel) => (
+                      <option key={sel.soldByUid} value={sel.soldByUid}>
+                        {sel.soldByName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </>
           )}
         </div>
       )}
 
       {/* Tab Views */}
-      {activeTab === 'sales' && (
+      {resolvedTab === 'sales' && (
         <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden no-print">
           {filteredSales.length === 0 ? (
             <div className="p-10 text-center space-y-2">
@@ -1191,7 +1223,7 @@ export function SalesCustomersView({
         </div>
       )}
 
-      {activeTab === 'sellers' && (
+      {resolvedTab === 'sellers' && canSeeSellerRanking && (
         <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden no-print">
           {sellerSummary.length === 0 ? (
             <div className="p-10 text-center space-y-2">
@@ -1250,7 +1282,7 @@ export function SalesCustomersView({
         </div>
       )}
 
-      {activeTab === 'customers' && (
+      {resolvedTab === 'customers' && (
         <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden no-print">
           {filteredCustomers.length === 0 ? (
             <div className="p-10 text-center space-y-2">

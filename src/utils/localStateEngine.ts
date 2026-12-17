@@ -51,6 +51,7 @@ import {
   validatePasswordStrength,
 } from './authSecurity';
 import { getPermissionsForRole } from './serverPolicy';
+import { normalizePhoneToE164 } from './supabaseAuthSecurity';
 import { hashLocalPassword, verifyLocalPassword } from './localAuth';
 import { buildStarterDataset } from '../data/starterCatalog';
 
@@ -799,8 +800,12 @@ export async function authenticateLocalUser(
   email: string,
   password: string,
 ): Promise<UserProfile> {
-  const cleanEmail = email.trim().toLowerCase();
-  const matched = workspace.users.find((u) => u.email.trim().toLowerCase() === cleanEmail);
+  const cleanIdentifier = email.trim().toLowerCase();
+  const normalizedPhone = !cleanIdentifier.includes('@') ? normalizePhoneToE164(email) : null;
+  const matched = workspace.users.find((u) => {
+    const stored = u.email.trim().toLowerCase();
+    return stored === cleanIdentifier || (normalizedPhone !== null && stored === normalizedPhone.toLowerCase());
+  });
   if (!matched) {
     throw new Error('auth/invalid-credential');
   }
@@ -824,7 +829,8 @@ export async function authenticateLocalUser(
 
 export interface LocalCreateEmployeeInput {
   displayName: string;
-  email: string;
+  email?: string;
+  phone?: string;
   role: UserRole;
   department: string;
   setupMode: 'initial_password' | 'email_setup';
@@ -841,15 +847,26 @@ export async function applyLocalCreateEmployee(
     throw new Error('UNAUTHORIZED_ROLE');
   }
   const cleanName = payload.displayName.trim().slice(0, 120);
-  const cleanEmail = payload.email.trim().toLowerCase().slice(0, 200);
+  const cleanEmail = (payload.email ?? '').trim().toLowerCase().slice(0, 200);
+  const normalizedPhone = payload.phone ? normalizePhoneToE164(payload.phone) : null;
   const cleanDept = payload.department.trim().slice(0, 80) || 'Operations';
 
-  if (cleanName.length < 2 || !validateEmailFormat(cleanEmail)) {
+  if (cleanName.length < 2) {
+    throw new Error('INVALID_EMPLOYEE_DETAILS');
+  }
+  if (!cleanEmail && !normalizedPhone) {
+    throw new Error('MISSING_IDENTIFIER');
+  }
+  if (cleanEmail && !validateEmailFormat(cleanEmail)) {
+    throw new Error('INVALID_EMAIL');
+  }
+  if (payload.phone?.trim() && !normalizedPhone) {
     throw new Error('INVALID_EMPLOYEE_DETAILS');
   }
 
-  if (workspace.users.some((u) => u.email.trim().toLowerCase() === cleanEmail)) {
-    throw new Error('auth/email-already-in-use');
+  const contactIdentifier = cleanEmail || normalizedPhone!;
+  if (workspace.users.some((u) => u.email.trim().toLowerCase() === contactIdentifier.toLowerCase())) {
+    throw new Error(cleanEmail ? 'auth/email-already-in-use' : 'PHONE_ALREADY_EXISTS');
   }
 
   const passwordToUse =
@@ -866,7 +883,7 @@ export async function applyLocalCreateEmployee(
 
   const newUser: UserProfile = {
     uid: newUid,
-    email: cleanEmail,
+    email: contactIdentifier,
     displayName: cleanName,
     role: payload.role,
     department: cleanDept,
@@ -886,7 +903,7 @@ export async function applyLocalCreateEmployee(
     action: 'CREATE_EMPLOYEE',
     entityType: 'user',
     entityId: newUid,
-    summary: `Created local account for ${cleanName} (${cleanEmail}) as ${payload.role}`,
+    summary: `Created local account for ${cleanName} (${contactIdentifier}) as ${payload.role}`,
     createdAt: now,
   };
 

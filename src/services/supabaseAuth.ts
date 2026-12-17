@@ -15,7 +15,7 @@ import {
 } from '../types/erp';
 import type { SaveCompanyProfilePayload } from '../types/erpPayloads';
 import { mapDbRoleToUiRole, mapUiRoleToDbRole, roleCanViewCosts } from '../utils/roleMapping';
-import { parseSignInIdentifier } from '../utils/supabaseAuthSecurity';
+import { extractEdgeFunctionError, parseSignInIdentifier } from '../utils/supabaseAuthSecurity';
 
 export interface SupabaseMfaState {
   currentLevel: 'aal1' | 'aal2' | null;
@@ -484,6 +484,69 @@ export async function verifySupabaseTotpCode(
   ).catch(() => {});
 }
 
+async function invokeEdgeFunction<T extends Record<string, unknown>>(
+  functionName: 'bootstrap-company' | 'staff-admin',
+  body: Record<string, unknown>,
+  requireAuth = true,
+): Promise<T> {
+  const supabase = getSupabaseClient();
+
+  const getFreshHeaders = async (forceRefresh = false): Promise<Record<string, string> | undefined> => {
+    if (!requireAuth) return undefined;
+
+    let accessToken: string | undefined;
+    if (forceRefresh) {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      accessToken = refreshed?.session?.access_token;
+    } else {
+      const { data: sessionData } = await supabase.auth.getSession();
+      let session = sessionData?.session ?? null;
+      const expiresSoon =
+        typeof session?.expires_at === 'number' &&
+        session.expires_at * 1000 - Date.now() < 60_000;
+      if (!session?.access_token || expiresSoon) {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        session = refreshed?.session ?? session;
+      }
+      accessToken = session?.access_token;
+    }
+
+    if (!accessToken) {
+      throw new Error('SESSION_EXPIRED');
+    }
+    return { Authorization: `Bearer ${accessToken}` };
+  };
+
+  let headers = await getFreshHeaders(false);
+  let { data, error } = await supabase.functions.invoke(functionName, {
+    body,
+    ...(headers ? { headers } : {}),
+  });
+
+  if (error) {
+    const extracted = await extractEdgeFunctionError(error);
+    if (requireAuth && extracted.message === 'SESSION_EXPIRED') {
+      headers = await getFreshHeaders(true);
+      const retry = await supabase.functions.invoke(functionName, {
+        body,
+        ...(headers ? { headers } : {}),
+      });
+      if (retry.error) {
+        throw await extractEdgeFunctionError(retry.error);
+      }
+      data = retry.data;
+    } else {
+      throw extracted;
+    }
+  }
+
+  const record = (data ?? {}) as T & { error?: unknown };
+  if (record?.error) {
+    throw new Error(String(record.error));
+  }
+  return record;
+}
+
 export async function bootstrapCompanyViaEdgeFunction(payload: {
   companyName: string;
   companyEmail: string;
@@ -494,12 +557,7 @@ export async function bootstrapCompanyViaEdgeFunction(payload: {
   adminPassword: string;
   preferredLanguage: Language;
 }): Promise<UserProfile> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.functions.invoke('bootstrap-company', {
-    body: payload,
-  });
-  if (error) throw error;
-  if (data?.error) throw new Error(String(data.error));
+  await invokeEdgeFunction('bootstrap-company', payload, false);
 
   return signInWithSupabaseIdentifier(payload.adminEmail, payload.adminPassword);
 }
@@ -514,22 +572,20 @@ export async function createStaffViaEdgeFunction(payload: {
   initialPassword?: string;
   preferredLanguage?: Language;
 }): Promise<{ userId: string; temporaryPassword: string | null }> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.functions.invoke('staff-admin', {
-    body: {
-      action: 'create_staff',
-      displayName: payload.displayName,
-      email: payload.email,
-      phone: payload.phone,
-      role: mapUiRoleToDbRole(payload.role),
-      department: payload.department,
-      setupMode: payload.setupMode,
-      initialPassword: payload.initialPassword,
-      preferredLanguage: payload.preferredLanguage ?? 'am',
-    },
+  const data = await invokeEdgeFunction<{
+    userId: string;
+    temporaryPassword?: string | null;
+  }>('staff-admin', {
+    action: 'create_staff',
+    displayName: payload.displayName,
+    email: payload.email,
+    phone: payload.phone,
+    role: mapUiRoleToDbRole(payload.role),
+    department: payload.department,
+    setupMode: payload.setupMode,
+    initialPassword: payload.initialPassword,
+    preferredLanguage: payload.preferredLanguage ?? 'am',
   });
-  if (error) throw error;
-  if (data?.error) throw new Error(String(data.error));
   return {
     userId: String(data.userId),
     temporaryPassword: data.temporaryPassword ? String(data.temporaryPassword) : null,
@@ -542,30 +598,20 @@ export async function updateStaffRoleStatusViaEdgeFunction(params: {
   department: string;
   isActive: boolean;
 }): Promise<void> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.functions.invoke('staff-admin', {
-    body: {
-      action: 'update_role_status',
-      targetUid: params.targetUid,
-      role: mapUiRoleToDbRole(params.role),
-      department: params.department,
-      isActive: params.isActive,
-    },
+  await invokeEdgeFunction('staff-admin', {
+    action: 'update_role_status',
+    targetUid: params.targetUid,
+    role: mapUiRoleToDbRole(params.role),
+    department: params.department,
+    isActive: params.isActive,
   });
-  if (error) throw error;
-  if (data?.error) throw new Error(String(data.error));
 }
 
 export async function resetStaffPasswordViaEdgeFunction(targetUid: string): Promise<string> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.functions.invoke('staff-admin', {
-    body: {
-      action: 'reset_password',
-      targetUid,
-    },
+  const data = await invokeEdgeFunction<{ temporaryPassword?: string }>('staff-admin', {
+    action: 'reset_password',
+    targetUid,
   });
-  if (error) throw error;
-  if (data?.error) throw new Error(String(data.error));
   return String(data.temporaryPassword ?? '');
 }
 

@@ -479,6 +479,17 @@ export const TRANSLATIONS = {
     errAccountNotProvisioned:
       'Access denied: this account has not been registered by a BEU ERP Super Administrator.',
     errEmailAlreadyInUse: 'An account with this email address already exists.',
+    errPhoneAlreadyInUse: 'An account with this phone number already exists.',
+    errPhoneAuthDisabled:
+      'Phone-only login is disabled on Supabase. Enter a work email address for this employee.',
+    errEdgeFunctionNotDeployed:
+      'Staff provisioning service (staff-admin Edge Function) is not deployed on Supabase yet.',
+    errEdgeFunctionUnreachable:
+      'Could not reach the Supabase staff-admin service. Check your internet connection and Edge Function deployment.',
+    errEdgeFunctionNotConfigured:
+      'Supabase server secrets (SUPABASE_SERVICE_ROLE_KEY) are not configured on the staff-admin Edge Function.',
+    errEmployeeCreateFailed:
+      'Could not create the employee account. Verify your session, Supabase setup, and details, then try again.',
     errWeakPassword:
       'Password does not meet complexity rules (10+ chars, uppercase, lowercase, number, symbol).',
     errPasswordMismatch: 'New password and confirmation do not match.',
@@ -1570,6 +1581,17 @@ export const TRANSLATIONS = {
     errAccountNotProvisioned:
       'መግባት አልተቻለም፦ ይህ መለያ በBEU ERP ዋና አስተዳዳሪ አልተመዘገበም።',
     errEmailAlreadyInUse: 'በዚህ ኢሜይል የተመዘገበ መለያ አስቀድሞ አለ።',
+    errPhoneAlreadyInUse: 'በዚህ ስልክ ቁጥር የተመዘገበ መለያ አስቀድሞ አለ።',
+    errPhoneAuthDisabled:
+      'በስልክ ቁጥር ብቻ መግባት በSupabase ላይ አልተከፈተም። እባክዎ የሰራተኛውን የስራ ኢሜይል ያስገቡ።',
+    errEdgeFunctionNotDeployed:
+      'የሰራተኛ መለያ መፍጠሪያ አገልግሎት (staff-admin Edge Function) በSupabase ላይ ገና አልተጫነም።',
+    errEdgeFunctionUnreachable:
+      'ወደ Supabase የሰራተኛ መፍጠሪያ አገልግሎት መድረስ አልተቻለም። የኢንተርኔት ግንኙነትዎን እና የEdge Function መጫኑን ያረጋግጡ።',
+    errEdgeFunctionNotConfigured:
+      'የSupabase አገልጋይ ቁልፎች (SUPABASE_SERVICE_ROLE_KEY) በstaff-admin Edge Function ላይ አልተዋቀሩም።',
+    errEmployeeCreateFailed:
+      'የሰራተኛ መለያ መፍጠር አልተቻለም። ክፍለ ጊዜዎን፣ የSupabase ማዋቀርዎን እና መረጃውን አረጋግጠው እንደገና ይሞክሩ።',
     errWeakPassword:
       'የይለፍ ቃሉ ጠንካራ መሆን አለበት (10+ ፊደላት፣ ትልቅ/ትንሽ ፊደል፣ ቁጥር እና ምልክት)።',
     errPasswordMismatch: 'አዲሱ የይለፍ ቃል እና ማረጋገጫው አይመሳሰሉም።',

@@ -7,7 +7,7 @@ import {
   validateEmailFormat,
   validatePasswordStrength,
 } from '../utils/authSecurity';
-import { mapSupabaseAuthError, normalizePhoneToE164 } from '../utils/supabaseAuthSecurity';
+import { mapEmployeeProvisionError, normalizePhoneToE164 } from '../utils/supabaseAuthSecurity';
 import type { CreateEmployeePayload } from '../types/erpPayloads';
 import { useScrollToFeedback } from '../utils/scrollFeedback';
 
@@ -101,7 +101,7 @@ export function CreateEmployeeModal({
       } else if (err instanceof Error && err.message === 'UNAUTHORIZED_ROLE') {
         setError(t(language, 'errNoPermission'));
       } else {
-        setError(t(language, mapSupabaseAuthError(err)));
+        setError(t(language, mapEmployeeProvisionError(err)));
       }
     } finally {
       setSubmitting(false);

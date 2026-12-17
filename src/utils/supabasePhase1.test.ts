@@ -14,12 +14,15 @@ import {
 } from './roleMapping';
 import {
   checkClientLoginRateLimit,
+  extractEdgeFunctionError,
+  mapEmployeeProvisionError,
   mapSupabaseAuthError,
   normalizePhoneToE164,
   parseSignInIdentifier,
   recordClientLoginAttempt,
   resetClientLoginRateLimiterForTest,
 } from './supabaseAuthSecurity';
+import { applyLocalCreateEmployee, authenticateLocalUser, LocalWorkspaceData } from './localStateEngine';
 import {
   decryptWithPin,
   encryptWithPin,
@@ -89,6 +92,116 @@ test('sanitizes Supabase auth errors without leaking internal details', () => {
     mapSupabaseAuthError(new Error('pg_catalog internal constraint xyz')),
     'errAuthGeneric',
   );
+});
+
+test('extracts real Edge Function error codes and maps employee provisioning errors accurately', async () => {
+  const mfaHttpErr = {
+    name: 'FunctionsHttpError',
+    message: 'Edge Function returned a non-2xx status code',
+    context: new Response(JSON.stringify({ error: 'MFA_REQUIRED' }), { status: 403 }),
+  };
+  const extractedMfa = await extractEdgeFunctionError(mfaHttpErr);
+  assert.equal(extractedMfa.message, 'MFA_REQUIRED');
+  assert.equal(mapEmployeeProvisionError(extractedMfa), 'errMfaRequired');
+
+  const notFoundErr = {
+    name: 'FunctionsHttpError',
+    message: 'Edge Function returned a non-2xx status code',
+    context: new Response(JSON.stringify({ message: 'Requested function was not found' }), {
+      status: 404,
+    }),
+  };
+  const extracted404 = await extractEdgeFunctionError(notFoundErr);
+  assert.equal(extracted404.message, 'EDGE_FUNCTION_NOT_DEPLOYED');
+  assert.equal(mapEmployeeProvisionError(extracted404), 'errEdgeFunctionNotDeployed');
+
+  const sessionErr = {
+    name: 'FunctionsHttpError',
+    message: 'Edge Function returned a non-2xx status code',
+    context: new Response(JSON.stringify({ msg: 'Invalid JWT' }), { status: 401 }),
+  };
+  const extracted401 = await extractEdgeFunctionError(sessionErr);
+  assert.equal(extracted401.message, 'SESSION_EXPIRED');
+  assert.equal(mapEmployeeProvisionError(extracted401), 'errSessionExpired');
+
+  const fetchErr = {
+    name: 'FunctionsFetchError',
+    message: 'Failed to send a request to the Edge Function',
+  };
+  const extractedFetch = await extractEdgeFunctionError(fetchErr);
+  assert.equal(extractedFetch.message, 'EDGE_FUNCTION_UNREACHABLE');
+  assert.equal(mapEmployeeProvisionError(extractedFetch), 'errEdgeFunctionUnreachable');
+
+  assert.equal(
+    mapEmployeeProvisionError(new Error('EMAIL_ALREADY_EXISTS')),
+    'errEmailAlreadyInUse',
+  );
+  assert.equal(
+    mapEmployeeProvisionError(new Error('auth/email-already-in-use')),
+    'errEmailAlreadyInUse',
+  );
+  assert.equal(
+    mapEmployeeProvisionError(new Error('PHONE_AUTH_DISABLED')),
+    'errPhoneAuthDisabled',
+  );
+  assert.equal(mapEmployeeProvisionError(new Error('INVALID_EMAIL')), 'errInvalidEmail');
+  assert.equal(
+    mapEmployeeProvisionError(new Error('unexpected opaque server error')),
+    'errEmployeeCreateFailed',
+  );
+});
+
+test('local employee creation supports phone-only and email+phone staff without errAuthGeneric', async () => {
+  const admin: RoleScopedWorkspaceCache['profile'] = {
+    uid: 'admin-1',
+    email: 'admin@beu.et',
+    displayName: 'Founder Admin',
+    role: UserRole.SUPER_ADMIN,
+    department: 'Executive Management',
+    isActive: true,
+    preferredLanguage: 'en',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  const baseWs: LocalWorkspaceData = {
+    version: 1,
+    activeMode: 'local',
+    language: 'en',
+    currentUserId: admin.uid,
+    products: [],
+    serialUnits: [],
+    movements: [],
+    users: [admin],
+    credentials: {},
+    suppliers: [],
+    importOrders: [],
+    customers: [],
+    sales: [],
+    expenses: [],
+    ledgerEntries: [],
+    financialSettings: {
+      vatRatePercent: 15,
+      defaultCurrency: 'ETB',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    auditLogs: [],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  const created = await applyLocalCreateEmployee(baseWs, admin, {
+    displayName: 'Dawit Bekele',
+    email: '',
+    phone: '0911223344',
+    role: UserRole.SALESPERSON,
+    department: 'Sales & Commercial',
+    setupMode: 'initial_password',
+    initialPassword: 'BeuStaff@2026#1',
+  });
+
+  const signedIn = await authenticateLocalUser(created.workspace, '0911223344', 'BeuStaff@2026#1');
+  assert.equal(signedIn.uid, created.newUid);
+  assert.equal(signedIn.email, '+251911223344');
 });
 
 test('rate-limits login after 5 consecutive failures and resets on success', () => {

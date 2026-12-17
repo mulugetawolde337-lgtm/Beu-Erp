@@ -20,10 +20,9 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { ActiveView, CompanyProfile, Language, UserProfile, UserRole } from '../types/erp';
+import { ActiveView, CompanyProfile, Language, UserProfile } from '../types/erp';
 import { t, translateEnumLabel, TranslationKey } from '../i18n/translations';
-import { RolePermissions } from '../utils/rbac';
-import { canViewOwnerActivityFeed } from '../utils/dashboardFormatters';
+import { canAccessView, getPermissionsForRole, RolePermissions } from '../utils/rbac';
 import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
@@ -68,6 +67,12 @@ const COMMERCIAL_NAV: NavItem[] = [
   { id: 'phase4_finance', labelKey: 'navFinance', icon: Wallet },
 ];
 
+const ADMIN_NAV: NavItem[] = [
+  { id: 'activity', labelKey: 'navActivity', icon: Activity },
+  { id: 'users', labelKey: 'navUsers', icon: Users },
+  { id: 'admin_backup', labelKey: 'navBackup', icon: Archive },
+];
+
 export function Sidebar({
   activeView,
   onSelectView,
@@ -88,25 +93,17 @@ export function Sidebar({
   permissions,
 }: SidebarProps) {
   const brandTitle = company.isConfigured ? company.companyName : t(language, 'brandName');
-  const visibleAdminNav: NavItem[] = [
-    ...(canViewOwnerActivityFeed(user.role)
-      ? [{ id: 'activity' as ActiveView, labelKey: 'navActivity' as TranslationKey, icon: Activity }]
-      : []),
-    ...(user.role === UserRole.SUPER_ADMIN || user.role === UserRole.GENERAL_MANAGER
-      ? [{ id: 'users' as ActiveView, labelKey: 'navUsers' as TranslationKey, icon: Users }]
-      : []),
-    ...(user.role === UserRole.SUPER_ADMIN
-      ? [{ id: 'admin_backup' as ActiveView, labelKey: 'navBackup' as TranslationKey, icon: Archive }]
-      : []),
-  ];
+  const effectivePermissions = permissions ?? getPermissionsForRole(user.role, user.isActive);
 
-  const visibleCommercialNav = COMMERCIAL_NAV.filter((item) => {
-    if (!permissions) return true;
-    if (item.id === 'phase2_imports') return permissions.canViewImports;
-    if (item.id === 'phase3_sales') return permissions.canViewSales;
-    if (item.id === 'phase4_finance') return permissions.canViewFinance;
-    return true;
-  });
+  const visibleMainNav = MAIN_NAV.filter((item) =>
+    canAccessView(item.id, user.role, effectivePermissions, isLocalMode),
+  );
+  const visibleAdminNav = ADMIN_NAV.filter((item) =>
+    canAccessView(item.id, user.role, effectivePermissions, isLocalMode),
+  );
+  const visibleCommercialNav = COMMERCIAL_NAV.filter((item) =>
+    canAccessView(item.id, user.role, effectivePermissions, isLocalMode),
+  );
 
   const renderNavList = (items: NavItem[]) => (
     <div className="space-y-1">
@@ -183,7 +180,7 @@ export function Sidebar({
           <p className="px-3 mb-2 text-[11px] font-semibold text-neutral-400 tracking-wide">
             {t(language, 'navOverview')}
           </p>
-          {renderNavList(MAIN_NAV)}
+          {renderNavList(visibleMainNav)}
         </div>
 
         {visibleAdminNav.length > 0 && (

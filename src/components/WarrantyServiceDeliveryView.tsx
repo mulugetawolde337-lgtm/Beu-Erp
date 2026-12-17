@@ -127,6 +127,15 @@ export function WarrantyServiceDeliveryView({
   const modalFeedbackRef = useScrollToFeedback<HTMLDivElement>(errorMsg);
 
   const canViewCosts = roleCanViewCosts(currentUser.role);
+  const isSalesperson = currentUser.role === UserRole.SALESPERSON;
+  const canViewServiceTab = !isSalesperson;
+  const canViewDeliveriesTab = !isSalesperson;
+  const resolvedTab: Phase4Tab =
+    (activeTab === 'service' && !canViewServiceTab) ||
+    (activeTab === 'deliveries' && !canViewDeliveriesTab)
+      ? 'warranties'
+      : activeTab;
+
   const isAdminOrGm =
     currentUser.role === UserRole.SUPER_ADMIN || currentUser.role === UserRole.GENERAL_MANAGER;
   const canDecideOrResolveClaim =
@@ -226,14 +235,36 @@ export function WarrantyServiceDeliveryView({
     [serialUnits],
   );
 
+  const mySaleIdSet = useMemo(() => {
+    if (!isSalesperson) return null;
+    return new Set(
+      sales
+        .filter((s) => s.soldByUid === currentUser.uid || s.registeredByUid === currentUser.uid)
+        .map((s) => s.id),
+    );
+  }, [isSalesperson, sales, currentUser.uid]);
+
+  const visibleWarranties = useMemo(() => {
+    if (!mySaleIdSet) return warranties;
+    return warranties.filter((w) => mySaleIdSet.has(w.saleId));
+  }, [warranties, mySaleIdSet]);
+
+  const visibleClaims = useMemo(() => {
+    if (!mySaleIdSet) return claims;
+    const myWarrantyIds = new Set(visibleWarranties.map((w) => w.id));
+    return claims.filter(
+      (c) => myWarrantyIds.has(c.warrantyId) || c.reportedByUid === currentUser.uid,
+    );
+  }, [claims, mySaleIdSet, visibleWarranties, currentUser.uid]);
+
   const soldSerialsWithWarranty = useMemo(() => {
     const activeWarrantySerialIds = new Set(
-      warranties
+      visibleWarranties
         .filter((w) => w.status === 'active' || w.status === 'claimed')
         .map((w) => w.serialId),
     );
     return serialUnits.filter((u) => activeWarrantySerialIds.has(u.id));
-  }, [serialUnits, warranties]);
+  }, [serialUnits, visibleWarranties]);
 
   const finalizedInvoices = useMemo(
     () =>
@@ -256,27 +287,27 @@ export function WarrantyServiceDeliveryView({
 
   const filteredWarranties = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return warranties;
-    return warranties.filter(
+    if (!q) return visibleWarranties;
+    return visibleWarranties.filter(
       (w) =>
         w.serialNumber.toLowerCase().includes(q) ||
         w.productName.toLowerCase().includes(q) ||
         w.customerName.toLowerCase().includes(q) ||
         w.invoiceNumber.toLowerCase().includes(q),
     );
-  }, [warranties, search]);
+  }, [visibleWarranties, search]);
 
   const filteredClaims = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return claims;
-    return claims.filter(
+    if (!q) return visibleClaims;
+    return visibleClaims.filter(
       (c) =>
         c.claimNumber.toLowerCase().includes(q) ||
         c.serialNumber.toLowerCase().includes(q) ||
         c.customerName.toLowerCase().includes(q) ||
         c.issueDescription.toLowerCase().includes(q),
     );
-  }, [claims, search]);
+  }, [visibleClaims, search]);
 
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -754,14 +785,16 @@ export function WarrantyServiceDeliveryView({
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{t(language, 'logClaimBtn')}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => handleOpenServiceModal()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Wrench className="w-3.5 h-3.5" />
-            <span>{t(language, 'recordServiceBtn')}</span>
-          </button>
+          {canViewServiceTab && (
+            <button
+              type="button"
+              onClick={() => handleOpenServiceModal()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-[#0B0C0E] hover:bg-neutral-50 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span>{t(language, 'recordServiceBtn')}</span>
+            </button>
+          )}
           {canCreateOrDispatchDn && (
             <button
               type="button"
@@ -777,11 +810,15 @@ export function WarrantyServiceDeliveryView({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 no-print">
+      <div
+        className={`grid grid-cols-2 ${
+          canViewServiceTab || canViewDeliveriesTab ? 'lg:grid-cols-4' : 'lg:grid-cols-2'
+        } gap-4 no-print`}
+      >
         <div className="bg-white border border-neutral-200 rounded-xl p-4">
           <p className="text-xs text-neutral-500 font-medium">{t(language, 'tabWarrantiesClaims')}</p>
           <p className="font-mono text-2xl font-bold text-[#0B0C0E] mt-1 tabular-nums">
-            {formatInteger(warranties.filter((w) => w.status === 'active').length)}
+            {formatInteger(visibleWarranties.filter((w) => w.status === 'active').length)}
           </p>
           <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
             {t(language, 'expiring30DaysLabel')}:{' '}
@@ -792,34 +829,42 @@ export function WarrantyServiceDeliveryView({
         <div className="bg-white border border-neutral-200 rounded-xl p-4">
           <p className="text-xs text-neutral-500 font-medium">{t(language, 'expiring60DaysLabel')}</p>
           <p className="font-mono text-2xl font-bold text-amber-700 mt-1 tabular-nums">
-            {formatInteger(alerts.expiringWarranties.length)}
-          </p>
-          <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
-            {claims.filter((c) => c.status !== 'resolved' && c.status !== 'rejected').length} open claims
-          </p>
-        </div>
-
-        <div className="bg-white border border-neutral-200 rounded-xl p-4">
-          <p className="text-xs text-neutral-500 font-medium">{t(language, 'serviceDueUnitsLabel')}</p>
-          <p className="font-mono text-2xl font-bold text-[#0B0C0E] mt-1 tabular-nums">
-            {formatInteger(alerts.serviceDueUnits.length)}
-          </p>
-          <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
-            {services.length} total service logs
-          </p>
-        </div>
-
-        <div className="bg-white border border-neutral-200 rounded-xl p-4">
-          <p className="text-xs text-neutral-500 font-medium">{t(language, 'tabDeliveryNotes')}</p>
-          <p className="font-mono text-2xl font-bold text-[#0B0C0E] mt-1 tabular-nums">
             {formatInteger(
-              deliveryNotes.filter((d) => d.status === 'prepared' || d.status === 'dispatched').length,
+              isSalesperson
+                ? visibleWarranties.filter((w) => expiry30Ids.has(w.id) || expiry60Ids.has(w.id)).length
+                : alerts.expiringWarranties.length,
             )}
           </p>
           <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
-            {deliveryNotes.filter((d) => d.status === 'delivered').length} delivered
+            {visibleClaims.filter((c) => c.status !== 'resolved' && c.status !== 'rejected').length} open claims
           </p>
         </div>
+
+        {canViewServiceTab && (
+          <div className="bg-white border border-neutral-200 rounded-xl p-4">
+            <p className="text-xs text-neutral-500 font-medium">{t(language, 'serviceDueUnitsLabel')}</p>
+            <p className="font-mono text-2xl font-bold text-[#0B0C0E] mt-1 tabular-nums">
+              {formatInteger(alerts.serviceDueUnits.length)}
+            </p>
+            <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
+              {services.length} total service logs
+            </p>
+          </div>
+        )}
+
+        {canViewDeliveriesTab && (
+          <div className="bg-white border border-neutral-200 rounded-xl p-4">
+            <p className="text-xs text-neutral-500 font-medium">{t(language, 'tabDeliveryNotes')}</p>
+            <p className="font-mono text-2xl font-bold text-[#0B0C0E] mt-1 tabular-nums">
+              {formatInteger(
+                deliveryNotes.filter((d) => d.status === 'prepared' || d.status === 'dispatched').length,
+              )}
+            </p>
+            <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
+              {deliveryNotes.filter((d) => d.status === 'delivered').length} delivered
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Offline Draft Queues Banner */}
@@ -933,8 +978,8 @@ export function WarrantyServiceDeliveryView({
           {(
             [
               ['warranties', 'tabWarrantiesClaims'],
-              ['service', 'tabServiceHistory'],
-              ['deliveries', 'tabDeliveryNotes'],
+              ...(canViewServiceTab ? ([['service', 'tabServiceHistory']] as const) : []),
+              ...(canViewDeliveriesTab ? ([['deliveries', 'tabDeliveryNotes']] as const) : []),
               ['lookup', 'tabSerialLookup'],
             ] as const
           ).map(([id, key]) => (
@@ -946,7 +991,7 @@ export function WarrantyServiceDeliveryView({
                 scrollToTop();
               }}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === id
+                resolvedTab === id
                   ? 'bg-[#0B0C0E] text-[#FACC15]'
                   : 'text-neutral-600 hover:text-[#0B0C0E]'
               }`}
@@ -956,7 +1001,7 @@ export function WarrantyServiceDeliveryView({
           ))}
         </div>
 
-        {activeTab !== 'lookup' && (
+        {resolvedTab !== 'lookup' && (
           <div className="relative w-full lg:w-72">
             <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -971,7 +1016,7 @@ export function WarrantyServiceDeliveryView({
       </div>
 
       {/* TAB 1: WARRANTIES & CLAIMS */}
-      {activeTab === 'warranties' && (
+      {resolvedTab === 'warranties' && (
         <div className="space-y-6 no-print">
           {isAdminOrGm && (
             <div className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-wrap items-end justify-between gap-4">
@@ -1213,7 +1258,7 @@ export function WarrantyServiceDeliveryView({
       )}
 
       {/* TAB 2: SERVICE & SPARE PARTS */}
-      {activeTab === 'service' && (
+      {resolvedTab === 'service' && canViewServiceTab && (
         <div className="space-y-6 no-print">
           {alerts.serviceDueUnits.length > 0 && (
             <div className="bg-white border border-amber-300 rounded-xl p-4 space-y-2">
@@ -1319,7 +1364,7 @@ export function WarrantyServiceDeliveryView({
       )}
 
       {/* TAB 3: DELIVERY NOTES / GATE PASSES */}
-      {activeTab === 'deliveries' && (
+      {resolvedTab === 'deliveries' && canViewDeliveriesTab && (
         <div className="space-y-4 no-print">
           {!isOnline && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
@@ -1451,7 +1496,7 @@ export function WarrantyServiceDeliveryView({
       )}
 
       {/* TAB 4: QR SCAN & SERIAL TIMELINE LOOKUP */}
-      {activeTab === 'lookup' && (
+      {resolvedTab === 'lookup' && (
         <div className="space-y-4 no-print">
           <form
             onSubmit={(e) => {

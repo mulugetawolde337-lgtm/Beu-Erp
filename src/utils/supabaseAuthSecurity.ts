@@ -51,6 +51,96 @@ export function parseSignInIdentifier(raw: string): ParsedIdentifier {
 }
 
 /**
+ * Unwraps Supabase Edge Function invocation errors (`FunctionsHttpError`,
+ * `FunctionsFetchError`, `FunctionsRelayError`) so callers receive the server's
+ * `{ error }` code/message instead of `"Edge Function returned a non-2xx status code"`.
+ */
+export async function extractEdgeFunctionError(error: unknown): Promise<Error> {
+  if (!error || typeof error !== 'object') {
+    return new Error(String(error ?? 'EDGE_FUNCTION_ERROR'));
+  }
+
+  const errObj = error as {
+    name?: unknown;
+    message?: unknown;
+    context?: unknown;
+  };
+  const errName = typeof errObj.name === 'string' ? errObj.name : '';
+  const rawMessage = typeof errObj.message === 'string' ? errObj.message : '';
+  const lowerRaw = rawMessage.toLowerCase();
+
+  // Inspect Response stored on FunctionsHttpError.context
+  const ctx = errObj.context as
+    | {
+        status?: unknown;
+        clone?: () => { text: () => Promise<string> };
+        text?: () => Promise<string>;
+      }
+    | undefined;
+
+  if (ctx && (typeof ctx.text === 'function' || typeof ctx.clone === 'function')) {
+    const status = typeof ctx.status === 'number' ? ctx.status : 0;
+    let bodyText = '';
+    try {
+      const readable = typeof ctx.clone === 'function' ? ctx.clone() : ctx;
+      if (typeof readable.text === 'function') {
+        bodyText = await readable.text();
+      }
+    } catch {
+      bodyText = '';
+    }
+
+    let extracted = '';
+    if (bodyText.trim()) {
+      try {
+        const parsed = JSON.parse(bodyText) as Record<string, unknown>;
+        const candidate = parsed?.error ?? parsed?.message ?? parsed?.msg ?? parsed?.code;
+        if (typeof candidate === 'string' && candidate.trim()) {
+          extracted = candidate.trim();
+        }
+      } catch {
+        extracted = bodyText.trim().slice(0, 240);
+      }
+    }
+
+    const lowerExtracted = extracted.toLowerCase();
+    if (
+      status === 404 ||
+      lowerExtracted.includes('requested function was not found') ||
+      lowerExtracted.includes('function not found') ||
+      lowerExtracted === 'not_found'
+    ) {
+      return new Error('EDGE_FUNCTION_NOT_DEPLOYED');
+    }
+    if (
+      status === 401 ||
+      lowerExtracted.includes('invalid jwt') ||
+      lowerExtracted.includes('missing authorization') ||
+      lowerExtracted.includes('invalid or expired authentication session')
+    ) {
+      return new Error(extracted && extracted !== 'Invalid JWT' ? extracted : 'SESSION_EXPIRED');
+    }
+    if (extracted) {
+      return new Error(extracted);
+    }
+  }
+
+  if (
+    errName === 'FunctionsFetchError' ||
+    errName === 'FunctionsRelayError' ||
+    lowerRaw.includes('failed to send a request to the edge function') ||
+    lowerRaw.includes('relay error invoking the edge function')
+  ) {
+    return new Error('EDGE_FUNCTION_UNREACHABLE');
+  }
+
+  if (error instanceof Error) {
+    return error;
+  }
+  return new Error(rawMessage || 'EDGE_FUNCTION_ERROR');
+}
+
+/**
  * Sanitizes Supabase Auth / Edge Function errors so internal SQL/JWT details
  * never leak to the UI.
  */
@@ -66,6 +156,19 @@ export function mapSupabaseAuthError(error: unknown): TranslationKey {
 
   if (msg.includes('local_password_reset_unsupported')) return 'errLocalPasswordReset';
   if (msg.includes('supabase_not_configured')) return 'errSupabaseNotConfigured';
+  if (msg.includes('edge_function_not_deployed')) return 'errEdgeFunctionNotDeployed';
+  if (msg.includes('edge_function_unreachable')) return 'errEdgeFunctionUnreachable';
+  if (msg.includes('server_not_configured') || msg.includes('server environment is not configured')) {
+    return 'errEdgeFunctionNotConfigured';
+  }
+  if (
+    msg.includes('session_expired') ||
+    msg.includes('invalid or expired authentication session') ||
+    msg.includes('missing authentication token') ||
+    msg.includes('invalid jwt')
+  ) {
+    return 'errSessionExpired';
+  }
   if (
     msg.includes('invalid login credentials') ||
     msg.includes('invalid_credentials') ||
@@ -83,8 +186,21 @@ export function mapSupabaseAuthError(error: unknown): TranslationKey {
     return 'errInvalidCredentials';
   }
   if (msg.includes('weak_password') || msg.includes('password should be')) return 'errWeakPassword';
-  if (msg.includes('already registered') || msg.includes('already_exists')) return 'errEmailAlreadyInUse';
+  if (msg.includes('phone_already_exists') || msg.includes('phone_exists')) return 'errPhoneAlreadyInUse';
+  if (msg.includes('phone_auth_disabled')) return 'errPhoneAuthDisabled';
+  if (
+    msg.includes('already registered') ||
+    msg.includes('already_exists') ||
+    msg.includes('email_already_exists') ||
+    msg.includes('email-already-in-use') ||
+    msg.includes('email_exists')
+  ) {
+    return 'errEmailAlreadyInUse';
+  }
   if (msg.includes('setup_already_completed')) return 'errSetupAlreadyCompleted';
+  if (msg.includes('missing_identifier') || msg.includes('invalid_employee_details')) {
+    return 'errInvalidIdentifier';
+  }
   if (
     msg.includes('invalid_email') ||
     msg.includes('invalid email') ||
@@ -103,6 +219,36 @@ export function mapSupabaseAuthError(error: unknown): TranslationKey {
     return 'connectionWarning';
   }
   return 'errAuthGeneric';
+}
+
+/**
+ * Employee-provisioning-specific error mapper: avoids misleading sign-in copy
+ * ("Wrong email or password" / "Authentication failed") inside admin modals.
+ */
+export function mapEmployeeProvisionError(error: unknown): TranslationKey {
+  const raw =
+    typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message: unknown }).message)
+      : error instanceof Error
+        ? error.message
+        : String(error ?? '');
+  const msg = raw.toLowerCase();
+
+  if (
+    msg.includes('invalid_email') ||
+    msg.includes('invalid email') ||
+    msg.includes('unable to validate email')
+  ) {
+    return 'errInvalidEmail';
+  }
+  if (msg.includes('unauthorized_role')) {
+    return 'errNoPermission';
+  }
+  const mapped = mapSupabaseAuthError(error);
+  if (mapped === 'errAuthGeneric' || mapped === 'errInvalidCredentials') {
+    return 'errEmployeeCreateFailed';
+  }
+  return mapped;
 }
 
 export interface RateLimitEntry {
