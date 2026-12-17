@@ -146,9 +146,54 @@ test('extracts real Edge Function error codes and maps employee provisioning err
   );
   assert.equal(mapEmployeeProvisionError(new Error('INVALID_EMAIL')), 'errInvalidEmail');
   assert.equal(
+    mapEmployeeProvisionError(new Error('SERVER_NOT_CONFIGURED')),
+    'errEdgeFunctionNotConfigured',
+  );
+  assert.equal(
+    mapEmployeeProvisionError(new Error('ACCOUNT_DEACTIVATED')),
+    'errAccountDeactivated',
+  );
+  assert.equal(
+    mapEmployeeProvisionError(new Error('ACCOUNT_NOT_PROVISIONED')),
+    'errAccountNotProvisioned',
+  );
+  assert.equal(
+    mapEmployeeProvisionError(new Error('UNAUTHORIZED_ROLE')),
+    'errNoPermission',
+  );
+  assert.equal(
+    mapEmployeeProvisionError(new Error('PROFILE_LOOKUP_FAILED')),
+    'errEmployeeCreateFailed',
+  );
+  assert.equal(
     mapEmployeeProvisionError(new Error('unexpected opaque server error')),
     'errEmployeeCreateFailed',
   );
+});
+
+test('staff-admin edge function and migration 022 distinguish config/RLS errors from UNAUTHORIZED_ROLE', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+
+  const edgeSrc = readFileSync(
+    resolve(process.cwd(), 'supabase/functions/staff-admin/index.ts'),
+    'utf8',
+  );
+  assert.match(edgeSrc, /SERVER_NOT_CONFIGURED/);
+  assert.match(edgeSrc, /ACCOUNT_NOT_PROVISIONED/);
+  assert.match(edgeSrc, /ACCOUNT_DEACTIVATED/);
+  assert.match(edgeSrc, /PROFILE_LOOKUP_FAILED/);
+  assert.match(edgeSrc, /callerClient/);
+  assert.match(edgeSrc, /isServiceKeyOrPermissionError/);
+
+  const mig022 = readFileSync(
+    resolve(process.cwd(), 'supabase/migrations/022_staff_admin_service_role_grants.sql'),
+    'utf8',
+  );
+  assert.match(mig022, /GRANT\s+SELECT,\s*INSERT,\s*UPDATE\s+ON\s+public\.profiles\s+TO\s+service_role/i);
+  assert.match(mig022, /GRANT\s+SELECT,\s*INSERT\s+ON\s+public\.audit_log\s+TO\s+service_role/i);
+  assert.match(mig022, /CREATE\s+POLICY\s+profiles_service_role_all\s+ON\s+public\.profiles/i);
+  assert.match(mig022, /CREATE\s+POLICY\s+audit_log_service_role_all\s+ON\s+public\.audit_log/i);
 });
 
 test('local employee creation supports phone-only and email+phone staff without errAuthGeneric', async () => {

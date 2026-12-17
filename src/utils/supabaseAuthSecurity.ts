@@ -244,6 +244,18 @@ export function mapEmployeeProvisionError(error: unknown): TranslationKey {
   if (msg.includes('unauthorized_role')) {
     return 'errNoPermission';
   }
+  if (msg.includes('account_deactivated')) {
+    return 'errAccountDeactivated';
+  }
+  if (msg.includes('account_not_provisioned')) {
+    return 'errAccountNotProvisioned';
+  }
+  if (msg.includes('cannot_modify_self')) {
+    return 'errCannotModifySelf';
+  }
+  if (msg.includes('cannot_modify_bootstrap_admin')) {
+    return 'errCannotModifyBootstrapAdmin';
+  }
   const mapped = mapSupabaseAuthError(error);
   if (mapped === 'errAuthGeneric' || mapped === 'errInvalidCredentials') {
     return 'errEmployeeCreateFailed';

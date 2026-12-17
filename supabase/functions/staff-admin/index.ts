@@ -93,6 +93,14 @@ function mapCreateAuthUserError(
   const code = String(err?.code ?? '').toLowerCase();
   const msg = String(err?.message ?? '').toLowerCase();
 
+  if (
+    code === 'not_admin' ||
+    msg.includes('user not allowed') ||
+    msg.includes('invalid api key') ||
+    msg.includes('service_role')
+  ) {
+    return { status: 500, code: 'SERVER_NOT_CONFIGURED' };
+  }
   if (code === 'email_exists' || msg.includes('already been registered') || msg.includes('user already registered')) {
     return { status: 409, code: 'EMAIL_ALREADY_EXISTS' };
   }
@@ -111,6 +119,21 @@ function mapCreateAuthUserError(
   return { status: 400, code: err?.message || 'EMPLOYEE_CREATE_FAILED' };
 }
 
+function isServiceKeyOrPermissionError(err: { message?: string; code?: string } | null | undefined): boolean {
+  const code = String(err?.code ?? '').toLowerCase();
+  const msg = String(err?.message ?? '').toLowerCase();
+  return (
+    code === '42501' ||
+    code === 'pgrst301' ||
+    msg.includes('permission denied') ||
+    msg.includes('invalid api key') ||
+    msg.includes('invalid jwt') ||
+    msg.includes('jwt') ||
+    msg.includes('not_admin') ||
+    msg.includes('unauthorized')
+  );
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -121,7 +144,17 @@ Deno.serve(async (req: Request) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
   if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
+  }
+
+  const serviceRolePayload = decodeJwtPayload(serviceRoleKey);
+  if (
+    serviceRoleKey.startsWith('sb_publishable_') ||
+    (typeof serviceRolePayload?.role === 'string' && serviceRolePayload.role === 'anon')
+  ) {
+    console.error('staff-admin: SUPABASE_SERVICE_ROLE_KEY is configured with a non-privileged anon/publishable key.');
     return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
   }
 
@@ -145,13 +178,54 @@ Deno.serve(async (req: Request) => {
   const actor = userData.user;
 
   // Verify active super_admin in database
-  const { data: actorProfile, error: profErr } = await adminClient
+  let { data: actorProfile, error: profErr } = await adminClient
     .from('profiles')
     .select('id, email, role, status')
     .eq('id', actor.id)
     .maybeSingle();
 
-  if (profErr || !actorProfile || actorProfile.status !== 'active' || actorProfile.role !== 'super_admin') {
+  // If service_role lookup was blocked by strict RLS (returning null without error) or failed,
+  // verify using caller's own verified JWT via PostgREST RLS (id = auth.uid()) to distinguish
+  // RLS/key misconfiguration from genuine missing/non-admin profiles.
+  if ((profErr || !actorProfile) && anonKey) {
+    const callerClient = createClient(supabaseUrl, anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${jwt}` } },
+    });
+    const callerRes = await callerClient
+      .from('profiles')
+      .select('id, email, role, status')
+      .eq('id', actor.id)
+      .maybeSingle();
+
+    if (!callerRes.error && callerRes.data && !profErr) {
+      actorProfile = callerRes.data;
+    } else if (profErr) {
+      console.error('staff-admin profile lookup error:', profErr.code, profErr.message);
+      if (isServiceKeyOrPermissionError(profErr)) {
+        return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
+      }
+      return jsonResponse(500, { error: 'PROFILE_LOOKUP_FAILED' });
+    }
+  } else if (profErr) {
+    console.error('staff-admin profile lookup error:', profErr.code, profErr.message);
+    if (isServiceKeyOrPermissionError(profErr)) {
+      return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
+    }
+    return jsonResponse(500, { error: 'PROFILE_LOOKUP_FAILED' });
+  }
+
+  if (!actorProfile) {
+    return jsonResponse(403, { error: 'ACCOUNT_NOT_PROVISIONED' });
+  }
+
+  const actorStatus = String(actorProfile.status ?? '').trim().toLowerCase();
+  const actorRole = String(actorProfile.role ?? '').trim().toLowerCase();
+
+  if (actorStatus !== 'active') {
+    return jsonResponse(403, { error: 'ACCOUNT_DEACTIVATED' });
+  }
+  if (actorRole !== 'super_admin') {
     return jsonResponse(403, { error: 'UNAUTHORIZED_ROLE' });
   }
 
@@ -253,11 +327,15 @@ Deno.serve(async (req: Request) => {
       });
 
       if (insertErr) {
+        console.error('staff-admin profile insert error:', insertErr.code, insertErr.message);
         await adminClient.auth.admin.deleteUser(newUid).catch(() => {});
+        if (isServiceKeyOrPermissionError(insertErr)) {
+          return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
+        }
         const isDuplicate =
           insertErr.code === '23505' || insertErr.message.toLowerCase().includes('duplicate');
         return jsonResponse(isDuplicate ? 409 : 400, {
-          error: isDuplicate ? 'EMAIL_ALREADY_EXISTS' : insertErr.message,
+          error: isDuplicate ? 'EMAIL_ALREADY_EXISTS' : 'EMPLOYEE_CREATE_FAILED',
         });
       }
 
@@ -303,8 +381,15 @@ Deno.serve(async (req: Request) => {
         .eq('id', targetUid)
         .maybeSingle();
 
-      if (targetErr || !targetProfile) {
-        return jsonResponse(404, { error: 'Target staff profile not found.' });
+      if (targetErr) {
+        console.error('staff-admin target lookup error:', targetErr.code, targetErr.message);
+        if (isServiceKeyOrPermissionError(targetErr)) {
+          return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
+        }
+        return jsonResponse(500, { error: 'PROFILE_LOOKUP_FAILED' });
+      }
+      if (!targetProfile) {
+        return jsonResponse(404, { error: 'TARGET_PROFILE_NOT_FOUND' });
       }
       if (targetProfile.role === 'super_admin' && !targetProfile.created_by_uid) {
         return jsonResponse(403, { error: 'CANNOT_MODIFY_BOOTSTRAP_ADMIN' });
@@ -316,7 +401,11 @@ Deno.serve(async (req: Request) => {
         .eq('id', targetUid);
 
       if (updErr) {
-        return jsonResponse(400, { error: updErr.message });
+        console.error('staff-admin role/status update error:', updErr.code, updErr.message);
+        if (isServiceKeyOrPermissionError(updErr)) {
+          return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
+        }
+        return jsonResponse(400, { error: 'EMPLOYEE_UPDATE_FAILED' });
       }
 
       await adminClient
@@ -349,7 +438,11 @@ Deno.serve(async (req: Request) => {
         password: tempPassword,
       });
       if (resetErr) {
-        return jsonResponse(400, { error: resetErr.message });
+        console.error('staff-admin password reset error:', resetErr.code, resetErr.message);
+        if (isServiceKeyOrPermissionError(resetErr)) {
+          return jsonResponse(500, { error: 'SERVER_NOT_CONFIGURED' });
+        }
+        return jsonResponse(400, { error: 'PASSWORD_RESET_FAILED' });
       }
 
       await adminClient
