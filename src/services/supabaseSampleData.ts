@@ -97,6 +97,43 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     fetchSupabaseImportOrders(existingProducts, true),
   ]);
 
+  const samplePoNotesSet = new Set([
+    'q4 core power & irrigation import shipment (djibouti multimodal)',
+    'showroom commercial, enclosed 30 kva & solar borehole stock',
+    'oromia agricultural solar pump replenishment (batch 1/2 delivered)',
+    '60 kva hybrid standby & enclosed restock (modjo dry port customs clearance)',
+  ]);
+  const sampleSaleNotesSet = new Set([
+    'emergency icu backup power unit with ats commissioning',
+    'phase-2 drip irrigation pump package',
+    'annex wing standby generator & maintenance portable set (60% deposit, 40% net 30)',
+    'borehole and booster pump tender batch #orw-14 (net 45 government purchase order)',
+    'site dewatering & welding support unit — cash counter receipt',
+    'spinning line standby upgrade (50% bank transfer, 50% net 30 credit)',
+    'field portable set — subsequently returned under upgrade credit note',
+  ]);
+
+  const hasAnySampleProduct = existingProducts.some(
+    (p) => p.modelNumber === 'BEU-P250S' || p.modelNumber === 'BEU-V30E',
+  );
+  const hasSampleProducts =
+    existingProducts.some((p) => p.modelNumber === 'BEU-P250S') &&
+    existingProducts.some((p) => p.modelNumber === 'BEU-V30E');
+  const existingPoNotesSet = new Set(existingPOs.map((po) => po.notes.trim().toLowerCase()));
+  const existingSaleNotesSet = new Set(existingSalesData.sales.map((s) => s.notes.trim().toLowerCase()));
+
+  let samplePoCount = 0;
+  for (const n of samplePoNotesSet) {
+    if (existingPoNotesSet.has(n)) samplePoCount += 1;
+  }
+  let sampleSaleCount = 0;
+  for (const n of sampleSaleNotesSet) {
+    if (existingSaleNotesSet.has(n)) sampleSaleCount += 1;
+  }
+  const hasUnreceivedSamplePo = existingPOs.some(
+    (po) => samplePoNotesSet.has(po.notes.trim().toLowerCase()) && po.status === 'Ordered',
+  );
+
   const hasExistingActivity = existingSalesData.sales.length > 0 || existingPOs.length > 0;
   const isUpgradeableThinSample =
     hasExistingActivity &&
@@ -104,14 +141,22 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     existingPOs.length <= 3 &&
     existingProducts.some((p) => p.modelNumber === 'BEU-P250S') &&
     !existingProducts.some((p) => p.modelNumber === 'BEU-V30E');
-  const isIncompleteSampleResume =
-    existingSalesData.sales.length >= 6 &&
-    !isUpgradeableThinSample &&
-    existingExpenses.length === 0 &&
-    existingProducts.some((p) => p.modelNumber === 'BEU-P250S') &&
-    existingProducts.some((p) => p.modelNumber === 'BEU-V30E');
 
-  if (hasExistingActivity && !isUpgradeableThinSample && !isIncompleteSampleResume) {
+  const isFullSampleAlreadyLoaded =
+    hasSampleProducts &&
+    samplePoCount >= samplePoNotesSet.size &&
+    !hasUnreceivedSamplePo &&
+    sampleSaleCount >= sampleSaleNotesSet.size &&
+    existingExpenses.length >= 6;
+
+  const hasRealNonSampleActivity =
+    !hasAnySampleProduct &&
+    samplePoCount === 0 &&
+    sampleSaleCount === 0 &&
+    (existingSalesData.sales.some((s) => s.status === 'finalized' || s.status === 'credited') ||
+      existingPOs.some((po) => po.status !== 'Ordered'));
+
+  if (isFullSampleAlreadyLoaded || hasRealNonSampleActivity) {
     return {
       alreadyLoaded: true,
       productsCreated: 0,
@@ -122,6 +167,13 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
       expensesCreated: 0,
     };
   }
+
+  const isIncompleteSampleResume =
+    !isUpgradeableThinSample &&
+    hasSampleProducts &&
+    !hasUnreceivedSamplePo &&
+    sampleSaleCount >= sampleSaleNotesSet.size &&
+    existingExpenses.length === 0;
 
   const existingExpenseRefs = new Set(
     existingExpenses.map((e) => e.referenceCode.trim().toUpperCase()).filter(Boolean),

@@ -1255,7 +1255,13 @@ export function applyLocalSeedSampleCompany(
   actor: UserProfile,
   now = new Date().toISOString(),
 ): { workspace: LocalWorkspaceData; seeded: boolean } {
-  if ((workspace.sales?.length ?? 0) > 0 || (workspace.importOrders?.length ?? 0) > 0) {
+  const hasFinalizedSales = (workspace.sales ?? []).some(
+    (s) => s.status === 'finalized' || s.status === 'credited',
+  );
+  const hasReceivedImportOrders = (workspace.importOrders ?? []).some(
+    (po) => po.status !== 'Ordered',
+  );
+  if (hasFinalizedSales || hasReceivedImportOrders) {
     return { workspace, seeded: false };
   }
 

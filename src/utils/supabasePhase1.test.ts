@@ -222,7 +222,9 @@ test('Cloud sample company seeder imports all stock via PO receipts with zero un
   assert.match(seedSrc, /fetchSupabaseExpenses/);
   assert.match(seedSrc, /existingPoByNotes/);
   assert.match(seedSrc, /existingSaleByNotes/);
-  assert.match(seedSrc, /existingSalesData\.sales\.length\s*>=\s*6/);
+  assert.match(seedSrc, /isFullSampleAlreadyLoaded/);
+  assert.match(seedSrc, /hasRealNonSampleActivity/);
+  assert.match(seedSrc, /hasUnreceivedSamplePo/);
 });
 
 test('formatPhase2Error maps RPC error codes accurately without masking unexpected errors as errRequiredFields', async () => {

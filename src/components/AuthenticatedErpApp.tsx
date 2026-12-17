@@ -1489,6 +1489,17 @@ export default function AuthenticatedErpApp({
       const res = await seedSupabaseSampleCompanyData();
       invalidateDashboardCache();
       await refreshSupabaseData(userProfile);
+      try {
+        const freshDashboard = await fetchOwnerDashboardSupabase({
+          userId: userProfile.uid,
+          role: userProfile.role,
+          period: dashboardPeriod,
+          forceRefresh: true,
+        });
+        setOwnerDashboard(freshDashboard);
+      } catch {
+        // Effect will also re-sync dashboard on state update
+      }
       setSampleSeedNotice(
         t(language, res.alreadyLoaded ? 'sampleCompanyAlreadyLoaded' : 'sampleCompanyLoadedNotice'),
       );
