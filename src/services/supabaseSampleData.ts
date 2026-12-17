@@ -105,7 +105,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     existingProducts.some((p) => p.modelNumber === 'BEU-P250S') &&
     !existingProducts.some((p) => p.modelNumber === 'BEU-V30E');
   const isIncompleteSampleResume =
-    hasExistingActivity &&
+    existingSalesData.sales.length >= 6 &&
     !isUpgradeableThinSample &&
     existingExpenses.length === 0 &&
     existingProducts.some((p) => p.modelNumber === 'BEU-P250S') &&
@@ -866,137 +866,268 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     };
   }
 
-  // Fresh full active-company seed
-  const sn250 = [1, 2, 3, 4].map((i) => snCode(`SN-BEU-250-00${i}`));
-  const sn500 = [1, 2].map((i) => snCode(`SN-BEU-500-00${i}`));
-  const snWP30 = [1, 2, 3, 4].map((i) => snCode(`SN-BEU-WP30-00${i}`));
-  const sn100 = [1, 2, 3, 4, 5].map((i) => snCode(`SN-BEU-100-00${i}`));
-  const snV30 = [1, 2, 3].map((i) => snCode(`SN-BEU-V30-00${i}`));
-  const sn15 = [1, 2, 3, 4, 5, 6, 7].map((i) => snCode(`SN-BEU-15-00${i}`));
-  const snWSP75 = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => snCode(`SN-BEU-WSP75-00${i}`));
+  // Fresh or partially-completed active-company seed (idempotent across POs, receipts, sales & post-sale flows)
+  const existingPoByNotes = new Map(
+    existingPOs.map((po) => [po.notes.trim().toLowerCase(), po]),
+  );
+  const existingSaleByNotes = new Map(
+    existingSalesData.sales.map((s) => [s.notes.trim().toLowerCase(), s]),
+  );
+  const receivedSerialsFor = (
+    po: (typeof existingPOs)[number] | undefined,
+    productId: string,
+    fallback: string[],
+  ): string[] => {
+    const serials = po?.items.find((i) => i.productId === productId)?.receivedSerials;
+    return serials && serials.length >= fallback.length ? serials.slice(0, fallback.length) : fallback;
+  };
 
   // PO #1: Kaliti Main Hub heavy equipment + irrigation pumps + filter kits (Received 100%, -10 days)
-  const po1 = await createPurchaseOrderV2Supabase({
-    supplierId: supPerkins,
-    currency: 'USD',
-    exchangeRateToEtb: 122.5,
-    warehouseLocation: 'Kaliti Main Hub',
-    notes: 'Q4 Core Power & Irrigation Import Shipment (Djibouti Multimodal)',
-    allocationMethod: 'value',
-    items: [
-      { productId: idP250, quantity: 4, unitForeignCost: 34000, unitWeightKg: 2650 },
-      { productId: idC500, quantity: 2, unitForeignCost: 69000, unitWeightKg: 4800 },
-      { productId: idWP30, quantity: 4, unitForeignCost: 4750, unitWeightKg: 540 },
-      { productId: idSvcKit, quantity: 16, unitForeignCost: 140, unitWeightKg: 14 },
-    ],
-    costLines: [
-      { costType: 'freight', description: 'Ocean Freight & Multimodal Transit', amountEtb: 420000, vatInputEtb: 0 },
-      { costType: 'duty', description: 'Ethiopian Customs Duty & Surtax', amountEtb: 680000, vatInputEtb: 0 },
-      { costType: 'clearing', description: 'Djibouti Transit & Clearing Agent', amountEtb: 195000, vatInputEtb: 0 },
-      { costType: 'port_charges', description: 'Dry Port & Handling Charges', amountEtb: 95000, vatInputEtb: 0 },
-    ],
-  });
-  purchaseOrdersCreated += 1;
+  const po1Notes = 'Q4 Core Power & Irrigation Import Shipment (Djibouti Multimodal)';
+  const existingPo1 = existingPoByNotes.get(po1Notes.toLowerCase());
+  const sn250 =
+    existingPo1?.status === 'Received'
+      ? receivedSerialsFor(existingPo1, idP250, [1, 2, 3, 4].map((i) => `SN-BEU-250-00${i}`))
+      : [1, 2, 3, 4].map((i) => snCode(`SN-BEU-250-00${i}`));
+  const sn500 =
+    existingPo1?.status === 'Received'
+      ? receivedSerialsFor(existingPo1, idC500, [1, 2].map((i) => `SN-BEU-500-00${i}`))
+      : [1, 2].map((i) => snCode(`SN-BEU-500-00${i}`));
+  const snWP30 =
+    existingPo1?.status === 'Received'
+      ? receivedSerialsFor(existingPo1, idWP30, [1, 2, 3, 4].map((i) => `SN-BEU-WP30-00${i}`))
+      : [1, 2, 3, 4].map((i) => snCode(`SN-BEU-WP30-00${i}`));
 
-  await receivePurchaseOrderPartialSupabase({
-    poId: po1.id,
-    receivedDate: isoDateDaysFromToday(-10),
-    notes: 'Full Kaliti intake verified with factory inspection certificates',
-    receiptItems: [
-      { productId: idP250, quantity: 4, serialNumbers: sn250 },
-      { productId: idC500, quantity: 2, serialNumbers: sn500 },
-      { productId: idWP30, quantity: 4, serialNumbers: snWP30 },
-      { productId: idSvcKit, quantity: 16 },
-    ],
-  });
+  const po1 = existingPo1
+    ? {
+        id: existingPo1.id,
+        poNumber: existingPo1.poNumber,
+        totalLandedCostEtb: existingPo1.totalLandedCostEtb,
+      }
+    : await (async () => {
+        purchaseOrdersCreated += 1;
+        return createPurchaseOrderV2Supabase({
+          supplierId: supPerkins,
+          currency: 'USD',
+          exchangeRateToEtb: 122.5,
+          warehouseLocation: 'Kaliti Main Hub',
+          notes: po1Notes,
+          allocationMethod: 'value',
+          items: [
+            { productId: idP250, quantity: 4, unitForeignCost: 34000, unitWeightKg: 2650 },
+            { productId: idC500, quantity: 2, unitForeignCost: 69000, unitWeightKg: 4800 },
+            { productId: idWP30, quantity: 4, unitForeignCost: 4750, unitWeightKg: 540 },
+            { productId: idSvcKit, quantity: 16, unitForeignCost: 140, unitWeightKg: 14 },
+          ],
+          costLines: [
+            { costType: 'freight', description: 'Ocean Freight & Multimodal Transit', amountEtb: 420000, vatInputEtb: 0 },
+            { costType: 'duty', description: 'Ethiopian Customs Duty & Surtax', amountEtb: 680000, vatInputEtb: 0 },
+            { costType: 'clearing', description: 'Djibouti Transit & Clearing Agent', amountEtb: 195000, vatInputEtb: 0 },
+            { costType: 'port_charges', description: 'Dry Port & Handling Charges', amountEtb: 95000, vatInputEtb: 0 },
+          ],
+        });
+      })();
+
+  if (!existingPo1 || existingPo1.status === 'Ordered') {
+    await receivePurchaseOrderPartialSupabase({
+      poId: po1.id,
+      receivedDate: isoDateDaysFromToday(-10),
+      notes: 'Full Kaliti intake verified with factory inspection certificates',
+      receiptItems: [
+        { productId: idP250, quantity: 4, serialNumbers: sn250 },
+        { productId: idC500, quantity: 2, serialNumbers: sn500 },
+        { productId: idWP30, quantity: 4, serialNumbers: snWP30 },
+        { productId: idSvcKit, quantity: 16 },
+      ],
+    });
+  }
 
   // PO #2: Bole Showroom commercial canopy, 30 kVA enclosed, portable sets & solar borehole pumps (Received 100%, -6 days)
-  const po2 = await createPurchaseOrderV2Supabase({
-    supplierId: supPedrollo,
-    currency: 'EUR',
-    exchangeRateToEtb: 131,
-    warehouseLocation: 'Bole Showroom',
-    notes: 'Showroom Commercial, Enclosed 30 kVA & Solar Borehole Stock',
-    allocationMethod: 'value',
-    items: [
-      { productId: idS100, quantity: 5, unitForeignCost: 14500, unitWeightKg: 1380 },
-      { productId: idV30, quantity: 3, unitForeignCost: 5900, unitWeightKg: 620 },
-      { productId: idFP15, quantity: 7, unitForeignCost: 2800, unitWeightKg: 295 },
-      { productId: idWSP75, quantity: 4, unitForeignCost: 3400, unitWeightKg: 145 },
-    ],
-    costLines: [
-      { costType: 'freight', description: 'Mediterranean-Djibouti Freight', amountEtb: 310000, vatInputEtb: 0 },
-      { costType: 'duty', description: 'Customs Clearance & Levy', amountEtb: 490000, vatInputEtb: 0 },
-      { costType: 'clearing', description: 'Bole Staging Haulage & Clearing', amountEtb: 145000, vatInputEtb: 0 },
-    ],
-  });
-  purchaseOrdersCreated += 1;
+  const po2Notes = 'Showroom Commercial, Enclosed 30 kVA & Solar Borehole Stock';
+  const existingPo2 = existingPoByNotes.get(po2Notes.toLowerCase());
+  const sn100 =
+    existingPo2?.status === 'Received'
+      ? receivedSerialsFor(existingPo2, idS100, [1, 2, 3, 4, 5].map((i) => `SN-BEU-100-00${i}`))
+      : [1, 2, 3, 4, 5].map((i) => snCode(`SN-BEU-100-00${i}`));
+  const snV30 =
+    existingPo2?.status === 'Received'
+      ? receivedSerialsFor(existingPo2, idV30, [1, 2, 3].map((i) => `SN-BEU-V30-00${i}`))
+      : [1, 2, 3].map((i) => snCode(`SN-BEU-V30-00${i}`));
+  const sn15 =
+    existingPo2?.status === 'Received'
+      ? receivedSerialsFor(existingPo2, idFP15, [1, 2, 3, 4, 5, 6, 7].map((i) => `SN-BEU-15-00${i}`))
+      : [1, 2, 3, 4, 5, 6, 7].map((i) => snCode(`SN-BEU-15-00${i}`));
+  const snWSP75First4 =
+    existingPo2?.status === 'Received'
+      ? receivedSerialsFor(existingPo2, idWSP75, [1, 2, 3, 4].map((i) => `SN-BEU-WSP75-00${i}`))
+      : [1, 2, 3, 4].map((i) => snCode(`SN-BEU-WSP75-00${i}`));
 
-  await receivePurchaseOrderPartialSupabase({
-    poId: po2.id,
-    receivedDate: isoDateDaysFromToday(-6),
-    notes: 'Showroom units uncrated and load-tested',
-    receiptItems: [
-      { productId: idS100, quantity: 5, serialNumbers: sn100 },
-      { productId: idV30, quantity: 3, serialNumbers: snV30 },
-      { productId: idFP15, quantity: 7, serialNumbers: sn15 },
-      { productId: idWSP75, quantity: 4, serialNumbers: snWSP75.slice(0, 4) },
-    ],
-  });
+  const po2 = existingPo2
+    ? {
+        id: existingPo2.id,
+        poNumber: existingPo2.poNumber,
+        totalLandedCostEtb: existingPo2.totalLandedCostEtb,
+      }
+    : await (async () => {
+        purchaseOrdersCreated += 1;
+        return createPurchaseOrderV2Supabase({
+          supplierId: supPedrollo,
+          currency: 'EUR',
+          exchangeRateToEtb: 131,
+          warehouseLocation: 'Bole Showroom',
+          notes: po2Notes,
+          allocationMethod: 'value',
+          items: [
+            { productId: idS100, quantity: 5, unitForeignCost: 14500, unitWeightKg: 1380 },
+            { productId: idV30, quantity: 3, unitForeignCost: 5900, unitWeightKg: 620 },
+            { productId: idFP15, quantity: 7, unitForeignCost: 2800, unitWeightKg: 295 },
+            { productId: idWSP75, quantity: 4, unitForeignCost: 3400, unitWeightKg: 145 },
+          ],
+          costLines: [
+            { costType: 'freight', description: 'Mediterranean-Djibouti Freight', amountEtb: 310000, vatInputEtb: 0 },
+            { costType: 'duty', description: 'Customs Clearance & Levy', amountEtb: 490000, vatInputEtb: 0 },
+            { costType: 'clearing', description: 'Bole Staging Haulage & Clearing', amountEtb: 145000, vatInputEtb: 0 },
+          ],
+        });
+      })();
+
+  if (!existingPo2 || existingPo2.status === 'Ordered') {
+    await receivePurchaseOrderPartialSupabase({
+      poId: po2.id,
+      receivedDate: isoDateDaysFromToday(-6),
+      notes: 'Showroom units uncrated and load-tested',
+      receiptItems: [
+        { productId: idS100, quantity: 5, serialNumbers: sn100 },
+        { productId: idV30, quantity: 3, serialNumbers: snV30 },
+        { productId: idFP15, quantity: 7, serialNumbers: sn15 },
+        { productId: idWSP75, quantity: 4, serialNumbers: snWSP75First4 },
+      ],
+    });
+  }
 
   // PO #3: Adama Depot replenishment — Partially Received (2x WSP75 arrived, 3x WSP75 + 2x FP15 still on vessel)
-  const po3 = await createPurchaseOrderV2Supabase({
-    supplierId: supGrundfos,
-    currency: 'EUR',
-    exchangeRateToEtb: 132.5,
-    warehouseLocation: 'Adama Depot',
-    notes: 'Oromia Agricultural Solar Pump Replenishment (Batch 1/2 Delivered)',
-    allocationMethod: 'value',
-    items: [
-      { productId: idWSP75, quantity: 5, unitForeignCost: 3450, unitWeightKg: 145 },
-      { productId: idFP15, quantity: 2, unitForeignCost: 2820, unitWeightKg: 295 },
-    ],
-    costLines: [
-      { costType: 'freight', description: 'Sea & Corridor Freight', amountEtb: 185000, vatInputEtb: 0 },
-      { costType: 'duty', description: 'Estimated Customs Duty', amountEtb: 240000, vatInputEtb: 0 },
-    ],
-  });
-  purchaseOrdersCreated += 1;
+  const po3Notes = 'Oromia Agricultural Solar Pump Replenishment (Batch 1/2 Delivered)';
+  const existingPo3 = existingPoByNotes.get(po3Notes.toLowerCase());
+  const snWSP75Batch2 =
+    existingPo3 && existingPo3.status !== 'Ordered'
+      ? receivedSerialsFor(existingPo3, idWSP75, [5, 6].map((i) => `SN-BEU-WSP75-00${i}`))
+      : [5, 6].map((i) => snCode(`SN-BEU-WSP75-00${i}`));
 
-  await receivePurchaseOrderPartialSupabase({
-    poId: po3.id,
-    receivedDate: isoDateDaysFromToday(-3),
-    notes: 'First partial container of 2x Solar Borehole pumps cleared into Adama Depot',
-    receiptItems: [{ productId: idWSP75, quantity: 2, serialNumbers: snWSP75.slice(4, 6) }],
-  });
+  const po3 = existingPo3
+    ? {
+        id: existingPo3.id,
+        poNumber: existingPo3.poNumber,
+        totalLandedCostEtb: existingPo3.totalLandedCostEtb,
+      }
+    : await (async () => {
+        purchaseOrdersCreated += 1;
+        return createPurchaseOrderV2Supabase({
+          supplierId: supGrundfos,
+          currency: 'EUR',
+          exchangeRateToEtb: 132.5,
+          warehouseLocation: 'Adama Depot',
+          notes: po3Notes,
+          allocationMethod: 'value',
+          items: [
+            { productId: idWSP75, quantity: 5, unitForeignCost: 3450, unitWeightKg: 145 },
+            { productId: idFP15, quantity: 2, unitForeignCost: 2820, unitWeightKg: 295 },
+          ],
+          costLines: [
+            { costType: 'freight', description: 'Sea & Corridor Freight', amountEtb: 185000, vatInputEtb: 0 },
+            { costType: 'duty', description: 'Estimated Customs Duty', amountEtb: 240000, vatInputEtb: 0 },
+          ],
+        });
+      })();
+
+  if (!existingPo3 || existingPo3.status === 'Ordered') {
+    await receivePurchaseOrderPartialSupabase({
+      poId: po3.id,
+      receivedDate: isoDateDaysFromToday(-3),
+      notes: 'First partial container of 2x Solar Borehole pumps cleared into Adama Depot',
+      receiptItems: [{ productId: idWSP75, quantity: 2, serialNumbers: snWSP75Batch2 }],
+    });
+  }
 
   // PO #4: Adama Depot — In Customs Clearance (includes Out-of-Stock BEU-DG60H!)
-  const po4 = await createPurchaseOrderV2Supabase({
-    supplierId: supDeutz,
-    currency: 'EUR',
-    exchangeRateToEtb: 133.2,
-    warehouseLocation: 'Adama Depot',
-    notes: '60 kVA Hybrid Standby & Enclosed Restock (Modjo Dry Port Customs Clearance)',
-    allocationMethod: 'value',
-    items: [
-      { productId: idDG60, quantity: 3, unitForeignCost: 10900, unitWeightKg: 980 },
-      { productId: idV30, quantity: 2, unitForeignCost: 5950, unitWeightKg: 620 },
-    ],
-    costLines: [
-      { costType: 'freight', description: 'Djibouti Corridor Freight', amountEtb: 165000, vatInputEtb: 0 },
-      { costType: 'duty', description: 'Assessed Import Duty & Levy', amountEtb: 275000, vatInputEtb: 0 },
-    ],
-  });
-  purchaseOrdersCreated += 1;
-  await advanceImportOrderStatusSupabase(po4.id, 'Customs Clearance');
+  const po4Notes = '60 kVA Hybrid Standby & Enclosed Restock (Modjo Dry Port Customs Clearance)';
+  const existingPo4 = existingPoByNotes.get(po4Notes.toLowerCase());
+  const po4 = existingPo4
+    ? {
+        id: existingPo4.id,
+        poNumber: existingPo4.poNumber,
+        totalLandedCostEtb: existingPo4.totalLandedCostEtb,
+      }
+    : await (async () => {
+        purchaseOrdersCreated += 1;
+        return createPurchaseOrderV2Supabase({
+          supplierId: supDeutz,
+          currency: 'EUR',
+          exchangeRateToEtb: 133.2,
+          warehouseLocation: 'Adama Depot',
+          notes: po4Notes,
+          allocationMethod: 'value',
+          items: [
+            { productId: idDG60, quantity: 3, unitForeignCost: 10900, unitWeightKg: 980 },
+            { productId: idV30, quantity: 2, unitForeignCost: 5950, unitWeightKg: 620 },
+          ],
+          costLines: [
+            { costType: 'freight', description: 'Djibouti Corridor Freight', amountEtb: 165000, vatInputEtb: 0 },
+            { costType: 'duty', description: 'Assessed Import Duty & Levy', amountEtb: 275000, vatInputEtb: 0 },
+          ],
+        });
+      })();
+
+  if (!existingPo4 || existingPo4.status === 'Ordered') {
+    await advanceImportOrderStatusSupabase(po4.id, 'Customs Clearance');
+  }
+
+  const ensureFinalizedInvoice = async (params: {
+    notes: string;
+    customerId: string;
+    items: Array<{
+      productId: string;
+      quantity: number;
+      unitPriceEtb: number;
+      serialNumbers: string[];
+      warrantyMonths: number;
+    }>;
+    initialPaidEtb: number;
+    paymentAccount: 'Cash' | 'Bank';
+    paymentMethod: string;
+    reference: string;
+  }) => {
+    const existing = existingSaleByNotes.get(params.notes.trim().toLowerCase());
+    if (existing && existing.status !== 'draft') {
+      return { id: existing.id, status: existing.status };
+    }
+    const draftId =
+      existing?.status === 'draft'
+        ? existing.id
+        : (
+            await saveSaleDraftSupabase({
+              docType: 'Invoice',
+              customerId: params.customerId,
+              applyTax: true,
+              notes: params.notes,
+              reserveSerials: false,
+              items: params.items,
+            })
+          ).id;
+    const finalized = await finalizeInvoiceSupabase({
+      draftId,
+      initialPaidEtb: params.initialPaidEtb,
+      paymentAccount: params.paymentAccount,
+      paymentMethod: params.paymentMethod,
+      reference: params.reference,
+    });
+    invoicesCreated += 1;
+    return { id: finalized.id, status: 'finalized' as const };
+  };
 
   // Sales #1: St. Paul Hospital (1x 250 kVA, 100% Bank Paid -> ETB 6,842,500)
-  const draft1 = await saveSaleDraftSupabase({
-    docType: 'Invoice',
-    customerId: custHospital,
-    applyTax: true,
+  const inv1 = await ensureFinalizedInvoice({
     notes: 'Emergency ICU backup power unit with ATS commissioning',
-    reserveSerials: false,
+    customerId: custHospital,
     items: [
       {
         productId: idP250,
@@ -1006,23 +1137,16 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
         warrantyMonths: 24,
       },
     ],
-  });
-  const inv1 = await finalizeInvoiceSupabase({
-    draftId: draft1.id,
     initialPaidEtb: 6842500,
     paymentAccount: 'Bank',
     paymentMethod: 'Bank Transfer',
     reference: 'CBE-TT-884120',
   });
-  invoicesCreated += 1;
 
   // Sales #2: Awash Valley Agro (2x 30kW Diesel Pump + 1x Solar Borehole Pump, 100% Bank Paid -> ETB 2,748,500)
-  const draft2 = await saveSaleDraftSupabase({
-    docType: 'Invoice',
-    customerId: custAwash,
-    applyTax: true,
+  const inv2 = await ensureFinalizedInvoice({
     notes: 'Phase-2 drip irrigation pump package',
-    reserveSerials: false,
+    customerId: custAwash,
     items: [
       {
         productId: idWP30,
@@ -1035,27 +1159,20 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
         productId: idWSP75,
         quantity: 1,
         unitPriceEtb: 660000,
-        serialNumbers: [snWSP75[0]],
+        serialNumbers: [snWSP75First4[0]],
         warrantyMonths: 24,
       },
     ],
-  });
-  const inv2 = await finalizeInvoiceSupabase({
-    draftId: draft2.id,
     initialPaidEtb: 2748500,
     paymentAccount: 'Bank',
     paymentMethod: 'Bank Transfer',
     reference: 'DB-CPO-309112',
   });
-  invoicesCreated += 1;
 
   // Sales #3: Addis Grand Hotel (1x 100 kVA + 1x 15 kVA, 60% Partial Bank Paid -> ETB 2,225,250 paid, 1,483,500 AR)
-  const draft3 = await saveSaleDraftSupabase({
-    docType: 'Invoice',
-    customerId: custHotel,
-    applyTax: true,
+  const inv3 = await ensureFinalizedInvoice({
     notes: 'Annex wing standby generator & maintenance portable set (60% deposit, 40% net 30)',
-    reserveSerials: false,
+    customerId: custHotel,
     items: [
       {
         productId: idS100,
@@ -1072,29 +1189,22 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
         warrantyMonths: 12,
       },
     ],
-  });
-  const inv3 = await finalizeInvoiceSupabase({
-    draftId: draft3.id,
     initialPaidEtb: 2225250,
     paymentAccount: 'Bank',
     paymentMethod: 'Bank Transfer',
     reference: 'AWB-TT-44108',
   });
-  invoicesCreated += 1;
 
   // Sales #4: Oromia Rural Water Supply Bureau (Unpaid Credit Sale -> ETB 1,753,750 AR)
-  const draft4 = await saveSaleDraftSupabase({
-    docType: 'Invoice',
-    customerId: custOromia,
-    applyTax: true,
+  await ensureFinalizedInvoice({
     notes: 'Borehole and booster pump tender batch #ORW-14 (Net 45 Government Purchase Order)',
-    reserveSerials: false,
+    customerId: custOromia,
     items: [
       {
         productId: idWSP75,
         quantity: 1,
         unitPriceEtb: 660000,
-        serialNumbers: [snWSP75[1]],
+        serialNumbers: [snWSP75First4[1]],
         warrantyMonths: 24,
       },
       {
@@ -1105,23 +1215,16 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
         warrantyMonths: 12,
       },
     ],
-  });
-  await finalizeInvoiceSupabase({
-    draftId: draft4.id,
     initialPaidEtb: 0,
     paymentAccount: 'Bank',
     paymentMethod: 'Credit / Invoice',
     reference: 'ORW-PO-2026-14',
   });
-  invoicesCreated += 1;
 
   // Sales #5: Walk-in Contractor Cash Sale (1x 15 kVA Portable, 100% Cash Paid -> ETB 626,750)
-  const draft5 = await saveSaleDraftSupabase({
-    docType: 'Invoice',
-    customerId: custHabesha,
-    applyTax: true,
+  const inv5 = await ensureFinalizedInvoice({
     notes: 'Site dewatering & welding support unit — cash counter receipt',
-    reserveSerials: false,
+    customerId: custHabesha,
     items: [
       {
         productId: idFP15,
@@ -1131,23 +1234,16 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
         warrantyMonths: 12,
       },
     ],
-  });
-  const inv5 = await finalizeInvoiceSupabase({
-    draftId: draft5.id,
     initialPaidEtb: 626750,
     paymentAccount: 'Cash',
     paymentMethod: 'Cash',
     reference: 'CASH-RC-0092',
   });
-  invoicesCreated += 1;
 
   // Sales #6: Dire Dawa Textile (2x 30 kVA Enclosed + 1x 100 kVA Canopy, 50% Paid -> leaves 1x BEU-V30E LOW STOCK!)
-  const draft6 = await saveSaleDraftSupabase({
-    docType: 'Invoice',
-    customerId: custDireDawa,
-    applyTax: true,
+  await ensureFinalizedInvoice({
     notes: 'Spinning line standby upgrade (50% Bank Transfer, 50% Net 30 Credit)',
-    reserveSerials: false,
+    customerId: custDireDawa,
     items: [
       {
         productId: idV30,
@@ -1164,23 +1260,16 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
         warrantyMonths: 18,
       },
     ],
-  });
-  await finalizeInvoiceSupabase({
-    draftId: draft6.id,
     initialPaidEtb: 2852000,
     paymentAccount: 'Bank',
     paymentMethod: 'Bank Transfer',
     reference: 'DDT-BOA-77310',
   });
-  invoicesCreated += 1;
 
   // Sales #7 -> Credit Note Return (1x 15 kVA Portable sold and returned/upgraded -> shows Sales Returns 4100!)
-  const draft7 = await saveSaleDraftSupabase({
-    docType: 'Invoice',
-    customerId: custHabesha,
-    applyTax: true,
+  const inv7 = await ensureFinalizedInvoice({
     notes: 'Field portable set — subsequently returned under upgrade credit note',
-    reserveSerials: false,
+    customerId: custHabesha,
     items: [
       {
         productId: idFP15,
@@ -1190,59 +1279,63 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
         warrantyMonths: 12,
       },
     ],
-  });
-  const inv7 = await finalizeInvoiceSupabase({
-    draftId: draft7.id,
     initialPaidEtb: 626750,
     paymentAccount: 'Bank',
     paymentMethod: 'Bank Transfer',
     reference: 'HAB-CPO-3391',
   });
-  invoicesCreated += 1;
 
-  await issueCreditNoteSupabase({
-    saleId: inv7.id,
-    reason: 'Customer upgraded unit from 15 kVA portable to 100 kVA silent standby set',
-    refundAccount: 'Bank',
-    restock: true,
-  });
+  if (inv7.status !== 'credited') {
+    await issueCreditNoteSupabase({
+      saleId: inv7.id,
+      reason: 'Customer upgraded unit from 15 kVA portable to 100 kVA silent standby set',
+      refundAccount: 'Bank',
+      restock: true,
+    });
+  }
 
   // Active Quotation #1 with reserved 500 kVA containerized set (also puts BEU-C500C at Low Stock: 1 available <= min 2)
-  await saveSaleDraftSupabase({
-    docType: 'Quotation',
-    customerId: custHabesha,
-    applyTax: true,
-    notes: '7-day Proforma Quotation for Kaliti Industrial Asphalt Plant',
-    reserveSerials: true,
-    items: [
-      {
-        productId: idC500,
-        quantity: 1,
-        unitPriceEtb: 11450000,
-        serialNumbers: [sn500[0]],
-        warrantyMonths: 24,
-      },
-    ],
-  });
+  const quote1Notes = '7-day Proforma Quotation for Kaliti Industrial Asphalt Plant';
+  if (!existingSaleByNotes.has(quote1Notes.toLowerCase())) {
+    await saveSaleDraftSupabase({
+      docType: 'Quotation',
+      customerId: custHabesha,
+      applyTax: true,
+      notes: quote1Notes,
+      reserveSerials: true,
+      items: [
+        {
+          productId: idC500,
+          quantity: 1,
+          unitPriceEtb: 11450000,
+          serialNumbers: [sn500[0]],
+          warrantyMonths: 24,
+        },
+      ],
+    });
+  }
 
   // Active Quotation #2 with commercial discount
-  await saveSaleDraftSupabase({
-    docType: 'Quotation',
-    customerId: custAwash,
-    applyTax: true,
-    discountPercent: 7.5,
-    notes: 'Seasonal agricultural co-op fleet quote (7.5% volume discount)',
-    reserveSerials: false,
-    items: [
-      {
-        productId: idWSP75,
-        quantity: 2,
-        unitPriceEtb: 660000,
-        serialNumbers: [],
-        warrantyMonths: 24,
-      },
-    ],
-  });
+  const quote2Notes = 'Seasonal agricultural co-op fleet quote (7.5% volume discount)';
+  if (!existingSaleByNotes.has(quote2Notes.toLowerCase())) {
+    await saveSaleDraftSupabase({
+      docType: 'Quotation',
+      customerId: custAwash,
+      applyTax: true,
+      discountPercent: 7.5,
+      notes: quote2Notes,
+      reserveSerials: false,
+      items: [
+        {
+          productId: idWSP75,
+          quantity: 2,
+          unitPriceEtb: 660000,
+          serialNumbers: [],
+          warrantyMonths: 24,
+        },
+      ],
+    });
+  }
 
   // Settle select freight & clearing cost lines while keeping Customs Duty & Port Charges unpaid in 2050 Accrued Import Costs
   const [po1Report, po2Report] = await Promise.all([
@@ -1250,7 +1343,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     getPoLandedCostReportSupabase(po2.id),
   ]);
   for (const line of [...po1Report.costLines, ...po2Report.costLines]) {
-    if (line.costType === 'freight' || line.costType === 'clearing') {
+    if ((line.costType === 'freight' || line.costType === 'clearing') && (line.paidAmountEtb ?? 0) <= 0) {
       await recordImportCostPaymentSupabase({
         costLineId: line.id,
         amountEtb: line.amountEtb,
@@ -1262,26 +1355,30 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
   }
 
   // Realized FX LOSS: Partial USD supplier payment ($25,000 at spot 123.40 vs booked 122.50 -> ETB 22,500 FX Loss 6300)
-  await recordImportPaymentFxSupabase({
-    poId: po1.id,
-    foreignAmount: 25000,
-    spotExchangeRate: 123.4,
-    account: 'Bank',
-    paymentMethod: 'Wire / TT',
-    reference: 'CBE-FX-TT-25K',
-    paymentDate: isoDateDaysFromToday(-2),
-  });
+  if ((po1Report.paidForeign ?? 0) <= 0) {
+    await recordImportPaymentFxSupabase({
+      poId: po1.id,
+      foreignAmount: 25000,
+      spotExchangeRate: 123.4,
+      account: 'Bank',
+      paymentMethod: 'Wire / TT',
+      reference: 'CBE-FX-TT-25K',
+      paymentDate: isoDateDaysFromToday(-2),
+    });
+  }
 
   // Realized FX GAIN: Partial EUR supplier payment (€20,000 at spot 129.60 vs booked 131.00 -> ETB 28,000 FX Gain 4300)
-  await recordImportPaymentFxSupabase({
-    poId: po2.id,
-    foreignAmount: 20000,
-    spotExchangeRate: 129.6,
-    account: 'Bank',
-    paymentMethod: 'Wire / TT',
-    reference: 'AWB-FX-EUR-20K',
-    paymentDate: isoDateDaysFromToday(-1),
-  });
+  if ((po2Report.paidForeign ?? 0) <= 0) {
+    await recordImportPaymentFxSupabase({
+      poId: po2.id,
+      foreignAmount: 20000,
+      spotExchangeRate: 129.6,
+      account: 'Bank',
+      paymentMethod: 'Wire / TT',
+      reference: 'AWB-FX-EUR-20K',
+      paymentDate: isoDateDaysFromToday(-1),
+    });
+  }
 
   // Letters of Credit (1 active with posted bank margin deposit + 1 expiring within 21 days for LC alert)
   if (!existingLcByNo.has('LC-CBE-2026-041')) {
@@ -1322,8 +1419,10 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
 
   // Inter-warehouse stock transfer so Kaliti, Bole, and Adama all hold live equipment stock
   const productsNow = await fetchSupabaseCatalogWithStock(UserRole.SUPER_ADMIN);
+  const serialsNow = await fetchSupabaseSerialUnitsWithProducts(UserRole.SUPER_ADMIN, productsNow);
   const fp15Product = productsNow.find((p) => p.id === idFP15);
-  if (fp15Product) {
+  const transferSerialUnit = serialsNow.find((s) => s.serialNumber === sn15[6]);
+  if (fp15Product && transferSerialUnit && transferSerialUnit.warehouseLocation !== 'Adama Depot') {
     await executeStockMovementSupabase({
       product: fp15Product,
       movementType: MovementType.TRANSFER,
@@ -1337,17 +1436,29 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
   }
 
   // Delivery Notes, Service Logs & Warranty Claims (Phase 4)
-  const postSalesState = await fetchSupabaseCustomersAndSales({
-    role: UserRole.SUPER_ADMIN,
-    usersDir: [],
-    products: productsNow,
-  });
+  const supabase = getSupabaseClient();
+  const [postSalesState, existingDnRes, existingSrvRes, existingClaimRes] = await Promise.all([
+    fetchSupabaseCustomersAndSales({
+      role: UserRole.SUPER_ADMIN,
+      usersDir: [],
+      products: productsNow,
+    }),
+    supabase.from('delivery_notes').select('id, sale_id, status'),
+    supabase.from('service_records').select('id, serial_id'),
+    supabase.from('warranty_claims').select('id, serial_id'),
+  ]);
+  const existingDnBySaleId = new Map<string, { id: string; status: string }>(
+    (existingDnRes.data ?? []).map((d) => [String(d.sale_id), { id: String(d.id), status: String(d.status) }]),
+  );
+  const servicedSerialIds = new Set((existingSrvRes.data ?? []).map((r) => String(r.serial_id)));
+  const claimedSerialIds = new Set((existingClaimRes.data ?? []).map((r) => String(r.serial_id)));
+
   const sale1Record = postSalesState.sales.find((s) => s.id === inv1.id);
   const sale2Record = postSalesState.sales.find((s) => s.id === inv2.id);
   const sale3Record = postSalesState.sales.find((s) => s.id === inv3.id);
   const sale5Record = postSalesState.sales.find((s) => s.id === inv5.id);
 
-  if (sale1Record && sale1Record.items[0]?.id) {
+  if (sale1Record && sale1Record.items[0]?.id && !existingDnBySaleId.has(sale1Record.id)) {
     const dn1 = await createDeliveryNoteSupabase({
       saleId: sale1Record.id,
       warehouseRef: 'Kaliti Main Hub',
@@ -1366,7 +1477,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     });
   }
 
-  if (sale2Record && sale2Record.items[0]?.id && sale2Record.items[1]?.id) {
+  if (sale2Record && sale2Record.items[0]?.id && sale2Record.items[1]?.id && !existingDnBySaleId.has(sale2Record.id)) {
     const dn2 = await createDeliveryNoteSupabase({
       saleId: sale2Record.id,
       warehouseRef: 'Kaliti Main Hub',
@@ -1376,13 +1487,13 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
       remarks: 'Irrigation pump fleet dispatch in transit',
       items: [
         { saleLineId: sale2Record.items[0].id, serialNumbers: [snWP30[0], snWP30[1]] },
-        { saleLineId: sale2Record.items[1].id, serialNumbers: [snWSP75[0]] },
+        { saleLineId: sale2Record.items[1].id, serialNumbers: [snWSP75First4[0]] },
       ],
     });
     await dispatchDeliveryNoteSupabase({ dnId: dn2.id });
   }
 
-  if (sale3Record && sale3Record.items[0]?.id) {
+  if (sale3Record && sale3Record.items[0]?.id && !existingDnBySaleId.has(sale3Record.id)) {
     await createDeliveryNoteSupabase({
       saleId: sale3Record.id,
       warehouseRef: 'Bole Showroom',
@@ -1394,7 +1505,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     });
   }
 
-  if (sale5Record && sale5Record.items[0]?.id) {
+  if (sale5Record && sale5Record.items[0]?.id && !existingDnBySaleId.has(sale5Record.id)) {
     const dn4 = await createDeliveryNoteSupabase({
       saleId: sale5Record.id,
       warehouseRef: 'Bole Showroom',
@@ -1414,7 +1525,6 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
   }
 
   // Service logs & warranty claims (1 resolved, 1 active under investigation)
-  const supabase = getSupabaseClient();
   const { data: sn250Row } = await supabase
     .from('serial_numbers')
     .select('id')
@@ -1423,37 +1533,41 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
 
   if (sn250Row?.id) {
     const serialId = String(sn250Row.id);
-    await recordServiceSupabase({
-      serialId,
-      serviceType: 'inspection',
-      serviceDate: isoDateDaysFromToday(-1),
-      runningHours: 250,
-      technicianName: 'Eng. Yohannes Bekele',
-      workDescription: '250-hour initial break-in oil & filter replacement + ATS transfer load test',
-      spareParts: [{ productId: idSvcKit, quantity: 1 }],
-      laborCostEtb: 4500,
-      isWarrantyCovered: false,
-      chargeAmountEtb: 38500,
-      createInvoiceDraft: false,
-    });
+    if (!servicedSerialIds.has(serialId)) {
+      await recordServiceSupabase({
+        serialId,
+        serviceType: 'inspection',
+        serviceDate: isoDateDaysFromToday(-1),
+        runningHours: 250,
+        technicianName: 'Eng. Yohannes Bekele',
+        workDescription: '250-hour initial break-in oil & filter replacement + ATS transfer load test',
+        spareParts: [{ productId: idSvcKit, quantity: 1 }],
+        laborCostEtb: 4500,
+        isWarrantyCovered: false,
+        chargeAmountEtb: 38500,
+        createInvoiceDraft: false,
+      });
+    }
 
-    const claim = await createWarrantyClaimSupabase({
-      serialId,
-      issueDescription: 'Minor voltage fluctuation on DeepSea AVR module under 80% step-load test',
-      claimCostEtb: 14500,
-    });
-    await decideWarrantyClaimSupabase({
-      claimId: claim.id,
-      decision: 'approved',
-      decisionNotes: 'Covered under 24-month OEM Perkins warranty; AVR recalibrated & harness tightened',
-      claimCostEtb: 14500,
-    });
-    await resolveWarrantyClaimSupabase({
-      claimId: claim.id,
-      resolutionType: 'repaired',
-      resolutionNotes: 'Stable 400V +/-0.5% verified across 2-hour full load bank test',
-      claimCostEtb: 14500,
-    });
+    if (!claimedSerialIds.has(serialId)) {
+      const claim = await createWarrantyClaimSupabase({
+        serialId,
+        issueDescription: 'Minor voltage fluctuation on DeepSea AVR module under 80% step-load test',
+        claimCostEtb: 14500,
+      });
+      await decideWarrantyClaimSupabase({
+        claimId: claim.id,
+        decision: 'approved',
+        decisionNotes: 'Covered under 24-month OEM Perkins warranty; AVR recalibrated & harness tightened',
+        claimCostEtb: 14500,
+      });
+      await resolveWarrantyClaimSupabase({
+        claimId: claim.id,
+        resolutionType: 'repaired',
+        resolutionNotes: 'Stable 400V +/-0.5% verified across 2-hour full load bank test',
+        claimCostEtb: 14500,
+      });
+    }
   }
 
   const { data: sn100Row } = await supabase
@@ -1464,19 +1578,21 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
 
   if (sn100Row?.id) {
     const sn100Id = String(sn100Row.id);
-    await recordServiceSupabase({
-      serialId: sn100Id,
-      serviceType: 'repair',
-      serviceDate: isoDateDaysFromToday(0),
-      runningHours: 12,
-      technicianName: 'Eng. Bereket Tesfaye',
-      workDescription: 'Commissioning inspection & coolant sensor harness calibration',
-      spareParts: [],
-      laborCostEtb: 6500,
-      isWarrantyCovered: false,
-      chargeAmountEtb: 18500,
-      createInvoiceDraft: false,
-    });
+    if (!servicedSerialIds.has(sn100Id)) {
+      await recordServiceSupabase({
+        serialId: sn100Id,
+        serviceType: 'repair',
+        serviceDate: isoDateDaysFromToday(0),
+        runningHours: 12,
+        technicianName: 'Eng. Bereket Tesfaye',
+        workDescription: 'Commissioning inspection & coolant sensor harness calibration',
+        spareParts: [],
+        laborCostEtb: 6500,
+        isWarrantyCovered: false,
+        chargeAmountEtb: 18500,
+        createInvoiceDraft: false,
+      });
+    }
   }
 
   // Put active open warranty claim on sn15[1] (confirmed delivered via dn4 so it succeeds in both 'sale' and 'delivery' warranty modes)
@@ -1486,7 +1602,7 @@ export async function seedSupabaseSampleCompanyData(): Promise<SampleCompanySeed
     .eq('serial_no', sn15[1])
     .maybeSingle();
 
-  if (sn15Row?.id) {
+  if (sn15Row?.id && !claimedSerialIds.has(String(sn15Row.id))) {
     await createWarrantyClaimSupabase({
       serialId: String(sn15Row.id),
       issueDescription: 'Starter relay intermittent warning during initial site run',

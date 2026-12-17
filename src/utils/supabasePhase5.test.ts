@@ -430,3 +430,25 @@ test('Phase 5 & Pre-Phase 6 migrations 013-019 enforce SET search_path = "", FOR
     assert.ok(sql019.includes(token), `019 must include ${token}`);
   }
 });
+
+test('Migration 023 fixes trg_enforce_journal_entry_balance() without mixing journal_entries and journal_lines fields in one CASE', () => {
+  const migDir = path.resolve(process.cwd(), 'supabase/migrations');
+  const sql023 = fs.readFileSync(
+    path.join(migDir, '023_fix_journal_entry_balance_trigger.sql'),
+    'utf8',
+  );
+  const fnMatch = sql023.match(
+    /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.trg_enforce_journal_entry_balance\s*\(\)[\s\S]*?AS\s+\$\$([\s\S]*?)\$\$;/i,
+  );
+  assert.ok(fnMatch, 'Migration 023 must redefine trg_enforce_journal_entry_balance()');
+  const fnBody = fnMatch[1];
+  assert.match(sql023, /SET\s+search_path\s*=\s*''/i);
+  assert.match(fnBody, /IF\s+TG_TABLE_NAME\s*=\s*'journal_entries'\s+THEN/i);
+  assert.match(fnBody, /IF\s+TG_OP\s*=\s*'DELETE'\s+THEN/i);
+  assert.match(fnBody, /RETURN\s+NULL\s*;/i);
+  assert.equal(/\bCASE\b/i.test(fnBody), false);
+  assert.equal(/COALESCE\s*\(\s*NEW\s*,\s*OLD\s*\)/i.test(fnBody), false);
+  assert.match(sql023, /trg_enforce_je_balance_on_entry/i);
+  assert.match(sql023, /trg_enforce_je_balance_on_lines/i);
+});
+
